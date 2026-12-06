@@ -1,0 +1,77 @@
+{
+  "name": "crate-relay",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Local DJ set planning workspace",
+  "author": "Crate Relay contributors",
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "desktop": "electron .",
+    "build": "tsc --noEmit && vite build",
+    "test": "node scripts/python.cjs -m unittest discover -s backend/tests -v",
+    "bundle:python": "node scripts/python.cjs scripts/bundle_backend.py",
+    "package:mac": "npm run build && npm run bundle:python && electron-builder --mac dmg",
+    "package:win": "npm run build && npm run bundle:python && electron-builder --win nsis",
+    "preview": "vite preview --host 127.0.0.1",
+    "test:desktop": "node scripts/verify-graph.cjs",
+    "test:audio": "node --test desktop/audio.test.cjs",
+    "test:preview": "node scripts/verify-preview.cjs",
+    "test:graph": "node scripts/verify-graph.cjs",
+    "test:generation": "node scripts/verify-generation.cjs",
+    "demo:planner": "node scripts/python.cjs scripts/demo_planner.py"
+  },
+  "dependencies": {
+    "lucide-react": "^0.468.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "latest",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "latest",
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0",
+    "prettier": "^3.10.1",
+    "typescript": "^5.9.0",
+    "vite": "latest"
+  },
+  "build": {
+    "appId": "com.craterelay.desktop",
+    "productName": "Crate Relay",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "desktop/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "build/python",
+        "to": "python"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.music",
+      "target": [
+        "dmg"
+      ],
+      "identity": null,
+      "icon": "desktop/assets/icon.icns"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "desktop/assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  },
+  "type": "module"
+}

@@ -1,0 +1,188 @@
+export type Cue = {
+  type: string;
+  position: number | null;
+  number: string | null;
+  name: string;
+  color?: string;
+  raw: Record<string, string>;
+};
+export type Track = {
+  id: string;
+  title: string;
+  artist: string;
+  album: string;
+  genre: string;
+  bpm: number | null;
+  key: string;
+  duration: number | null;
+  rating: number | null;
+  playCount: number | null;
+  explicitness: string;
+  cues: Cue[];
+  path: string;
+  originalPath: string;
+  folder: string;
+  source: string;
+  warnings: string[];
+  raw: Record<string, unknown>;
+};
+export type Collection = {
+  id: string;
+  name: string;
+  group: string;
+  trackIds: string[];
+  kind: string;
+};
+export type Anchor = {
+  kind: "position" | "elapsed" | "clock" | "progress";
+  value: string;
+};
+export type TransitionInfo = {
+  cost: number;
+  semitones: number;
+  performanceKey: string;
+  bpmChangePercent: number | null;
+  tempoRatio: number;
+  keyRelation: string;
+  tempoCost: number;
+  keyCost: number;
+  genreCost: number;
+  trackId: string;
+  startSeconds: number;
+};
+export type PlanSummary = {
+  algorithm: string;
+  score: number;
+  seconds: number;
+  notes: string[];
+  stats: { states: number; edgesScored: number; backtracks: number };
+};
+export type PlanResult = {
+  status: "ok" | "no_solution" | "search_limit";
+  message?: string;
+  entries?: Entry[];
+  notes: string[];
+  algorithm?: string;
+  score?: number;
+  seconds?: number;
+  stats: { states: number; edgesScored: number; backtracks: number };
+};
+export type Entry = {
+  trackId: string;
+  semitones?: number;
+  performanceKey?: string;
+  transitionInfo?: TransitionInfo;
+  locked: boolean;
+  transitionLocked: boolean;
+  anchor?: Anchor;
+};
+export type Brief = {
+  mode: "minutes" | "tracks";
+  target: number;
+  startTime: string;
+  transition: string;
+  artistSpacing: number;
+  explicitPolicy: string;
+  keyLock: boolean;
+  allowSemitoneShift: boolean;
+};
+export type Preferences = {
+  showArtwork: boolean;
+  previewStart: "middle" | "beginning";
+  defaultExport: "txt" | "m3u8" | "vdjfolder" | "json";
+};
+export const defaultPreferences: Preferences = {
+  showArtwork: true,
+  previewStart: "middle",
+  defaultExport: "txt",
+};
+export type Workspace = {
+  version: 2;
+  name: string;
+  draft: Entry[];
+  selectedIds: string[];
+  mustPlay: string[];
+  banned: string[];
+  brief: Brief;
+  plan?: PlanSummary;
+};
+export type Report = {
+  source: string;
+  format: string;
+  tracks: number;
+  lists: number;
+  cues: number;
+  unknownBpm: number;
+  unknownKey: number;
+  notes: string[];
+  mediaChecked: boolean;
+  pathMappings: { from: string; to: string }[];
+};
+export type Library = {
+  tracks: Track[];
+  collections: Collection[];
+  workspace: Workspace | null;
+  preferences?: Preferences;
+  report: Report | null;
+  engine: { implemented: boolean; version: null | string };
+};
+export type PreviewSource = {
+  available: boolean;
+  url?: string;
+  path: string;
+  message?: string;
+};
+export type Bridge = {
+  artwork: (trackId: string) => Promise<string | null>;
+  preferences: (preferences: Preferences) => Promise<Preferences>;
+  preview: (trackId: string) => Promise<PreviewSource>;
+  locateAudio: (trackId: string) => Promise<PreviewSource | null>;
+  load: () => Promise<Library>;
+  save: (workspace: Workspace) => Promise<{ saved: boolean }>;
+  selectDatabase: () => Promise<string | null>;
+  selectLists: () => Promise<string | null>;
+  importLibrary: (options: {
+    filePath: string;
+    listsPath?: string;
+    pathMappings: { from: string; to: string }[];
+  }) => Promise<Library>;
+  exportSet: (
+    workspace: Workspace,
+    format: string,
+  ) => Promise<{ saved: boolean; path?: string }>;
+  saveProject: (
+    workspace: Workspace,
+  ) => Promise<{ saved: boolean; path?: string }>;
+  openProject: () => Promise<Workspace | null>;
+  generate: (request: {
+    workspace: Workspace;
+    poolIds: string[];
+  }) => Promise<PlanResult>;
+};
+declare global {
+  interface Window {
+    crate?: Bridge;
+  }
+}
+export const emptyWorkspace = (): Workspace => ({
+  version: 2,
+  name: "Untitled set",
+  draft: [],
+  selectedIds: [],
+  mustPlay: [],
+  banned: [],
+  brief: {
+    mode: "minutes",
+    target: 90,
+    startTime: "21:00",
+    transition: "Blend",
+    artistSpacing: 20,
+    explicitPolicy: "Any / unknown allowed",
+    keyLock: true,
+    allowSemitoneShift: false,
+  },
+});
+export const duration = (seconds: number | null) =>
+  seconds === null
+    ? "—"
+    : `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
