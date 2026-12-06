@@ -76,3 +76,14 @@ Checks completed for this version:
 - The standalone five-file demo returned `a -> b -> c`, total cost `3.3237`, and `Optimal? False`.
 
 The current algorithm identifier is `greedy-scan-v1`. There is no optimality guarantee, no proof of infeasibility on failure, and no new Windows/Intel/signing verification. Private snapshots and personal catalogs remain outside Git; integration checks use separate copied catalogs.
+
+
+## Oral exam preparation
+
+Added lowercase comments for the running-minimum sentinel, ties, disjoint blocks and app bookkeeping. The main planner is now 99 lines including comments, with unchanged executable syntax. Corrected the stale heap reference in the scoring helper.
+
+Reformatted the VirtualDJ metadata reader and SQLite catalog setup/load for a readable one-minute walkthrough. All 36 Python tests passed. All 2,801 parsed records from the private XML snapshot and the entire loaded application catalog matched the preceding implementation exactly.
+
+The recording setup uses a separate SQLite backup in `work/oral-exam-profile`, opened from a read-only source connection. It starts with Smart Crate 1, 44 selected candidates, target 6, spacing 0, shifts disabled and one pinned opener. Its actual UI sequence passed: Generate produced six unique songs with the opener preserved, explanations opened, Undo restored one song, and regeneration succeeded. The test left that recording profile reset to one opener. Personal catalogs and generated recording assets remain ignored by Git.
+
+VS Code tasks provide the three-song Python demo, a Mac recording-profile reset/launch, and Python checks. The oral script and personal narrative are local outputs rather than repository files.

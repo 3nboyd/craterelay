@@ -33,6 +33,8 @@ def generate_plan(request):
     stats = {'states': 0, 'edgesScored': 0, 'backtracks': 0}
 
     while not goal_reached(state, request):
+        # reset these each round. None means we have not found a choice yet;
+        # starting best_cost at 0 would reject every positive-cost transition.
         best_block = None
         best_steps = None
         best_cost = None
@@ -41,6 +43,8 @@ def generate_plan(request):
         # a block is one song, or a locked pair that has to stay together.
         # scanning the choices is simpler than building a priority queue.
         for block in request['blocks']:
+            # the app makes non-overlapping blocks, so checking the first
+            # song is enough to tell whether this block was already picked.
             if block[0] in state['used']:
                 continue  # this block was already added
             steps = try_block(block, state, tracks, request)
@@ -48,11 +52,13 @@ def generate_plan(request):
                 continue  # a rule rejected it, so it cannot be our next choice
 
             cost = 0
+            # a locked block can have several transitions, so total them.
             for step in steps:
                 cost += step['cost']
             stats['edgesScored'] += len(steps)
 
             if best_cost is None or cost < best_cost:
+                # strict < keeps the first candidate if two costs are equal.
                 best_cost = cost
                 best_block = block
                 best_steps = steps  # keep the cheapest valid choice seen so far
@@ -69,6 +75,7 @@ def generate_plan(request):
         for track_id in best_block:
             state['order'].append(track_id)
             state['used'].add(track_id)
+        # the rest is bookkeeping for the app and its next rule checks.
         for step in best_steps:
             state['steps'].append(step)
             track = tracks[step['trackId']]

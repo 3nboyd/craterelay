@@ -47,27 +47,77 @@ def read_xml(path):
 
 
 def parse_virtualdj(root, mappings):
+    # the xml contains metadata and file paths, not the audio itself.
+    # turn each song element into the same dictionary format the app uses.
     tracks = []
-    for s in root.findall('Song'):
-        original = s.get('FilePath', '')
+    for song_element in root.findall('Song'):
+        original = song_element.get('FilePath', '')
         if not original:
             continue
-        path = mapped_path(original, mappings)
-        tags = s.find('Tags'); info = s.find('Infos'); scan = s.find('Scan')
-        tags = tags.attrib if tags is not None else {}
-        info = info.attrib if info is not None else {}
-        scan = scan.attrib if scan is not None else {}
+        path = mapped_path(original, mappings)  # handle an explicitly moved drive
+
+        tags_element = song_element.find('Tags')
+        info_element = song_element.find('Infos')
+        scan_element = song_element.find('Scan')
+        tags = {}
+        info = {}
+        scan = {}
+        if tags_element is not None:
+            tags = tags_element.attrib
+        if info_element is not None:
+            info = info_element.attrib
+        if scan_element is not None:
+            scan = scan_element.attrib
+
+        # virtualdj's scan bpm field stores seconds per beat, so convert it.
+        # use the bpm tag as a fallback, and leave missing values unknown.
         period = number(scan.get('Bpm'))
-        tag_bpm = number(tags.get('Bpm'))
-        bpm = 60 / period if period and period > 0 else tag_bpm
-        cues = [{'type': n.get('Type'), 'position': number(n.get('Pos')), 'number': n.get('Num'), 'name': n.get('Name', ''), 'color': n.get('Color'), 'raw': dict(n.attrib)} for n in s.findall('Poi')]
-        tracks.append({'id': identifier(path), 'path': path, 'originalPath': original, 'title': tags.get('Title') or Path(path).stem,
-            'artist': tags.get('Author', ''), 'album': tags.get('Album', ''), 'genre': tags.get('Genre', ''),
-            'bpm': round(bpm, 3) if bpm and 0 < bpm < 1000 else None, 'key': scan.get('Key') or tags.get('Key', ''),
-            'duration': number(info.get('SongLength')), 'rating': number(tags.get('Stars')), 'playCount': number(info.get('PlayCount')),
-            'explicitness': 'unknown', 'cues': cues, 'folder': path.rsplit('/', 1)[0], 'source': 'VirtualDJ',
-            'raw': {'song': dict(s.attrib), 'tags': tags, 'infos': info, 'scan': scan},
-            'warnings': [] if bpm else ['Tempo unavailable']})
+        bpm = number(tags.get('Bpm'))
+        if period and period > 0:
+            bpm = 60 / period
+        normalized_bpm = None
+        if bpm and 0 < bpm < 1000:
+            normalized_bpm = round(bpm, 3)
+
+        cues = []
+        for point in song_element.findall('Poi'):
+            cues.append({
+                'type': point.get('Type'),
+                'position': number(point.get('Pos')),
+                'number': point.get('Num'),
+                'name': point.get('Name', ''),
+                'color': point.get('Color'),
+                'raw': dict(point.attrib),
+            })
+
+        warnings = []
+        if not bpm:
+            warnings.append('Tempo unavailable')
+        tracks.append({
+            'id': identifier(path),  # stable id based on the source path
+            'path': path,
+            'originalPath': original,
+            'title': tags.get('Title') or Path(path).stem,
+            'artist': tags.get('Author', ''),
+            'album': tags.get('Album', ''),
+            'genre': tags.get('Genre', ''),
+            'bpm': normalized_bpm,
+            'key': scan.get('Key') or tags.get('Key', ''),
+            'duration': number(info.get('SongLength')),
+            'rating': number(tags.get('Stars')),
+            'playCount': number(info.get('PlayCount')),
+            'explicitness': 'unknown',
+            'cues': cues,
+            'folder': path.rsplit('/', 1)[0],
+            'source': 'VirtualDJ',
+            'raw': {
+                'song': dict(song_element.attrib),
+                'tags': tags,
+                'infos': info,
+                'scan': scan,
+            },
+            'warnings': warnings,
+        })
     return tracks
 
 
@@ -95,19 +145,52 @@ def parse_rekordbox(root, mappings):
 
 class Catalog:
     def __init__(self, path):
-        self.path = Path(path); self.path.parent.mkdir(parents=True, exist_ok=True)
+        # this sqlite file belongs to our app. importing never edits the
+        # original virtualdj xml or the music files it points to.
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(self.path)
         self.db.execute('PRAGMA foreign_keys=ON')
         self.db.execute('PRAGMA journal_mode=WAL')
         version = self.db.execute('PRAGMA user_version').fetchone()[0]
-        if version > SCHEMA_VERSION: raise ValueError('This catalog was created by a newer app.')
-        self.db.executescript('CREATE TABLE IF NOT EXISTS tracks(id TEXT PRIMARY KEY, data TEXT NOT NULL); CREATE TABLE IF NOT EXISTS collections(id TEXT PRIMARY KEY, data TEXT NOT NULL); CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, data TEXT NOT NULL); PRAGMA user_version=1;')
+        if version > SCHEMA_VERSION:
+            raise ValueError('This catalog was created by a newer app.')
+        # each row has a lookup key plus json holding its metadata.
+        self.db.executescript("""
+            CREATE TABLE IF NOT EXISTS tracks(id TEXT PRIMARY KEY, data TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS collections(id TEXT PRIMARY KEY, data TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, data TEXT NOT NULL);
+            PRAGMA user_version=1;
+        """)
         self.db.commit()
 
     def load(self):
-        row = self.db.execute("SELECT data FROM settings WHERE key='workspace'").fetchone()
-        report = self.db.execute("SELECT data FROM settings WHERE key='import_report'").fetchone()
-        return {'tracks':[{k:v for k,v in json.loads(r[0]).items() if k!='energy'} for r in self.db.execute('SELECT data FROM tracks ORDER BY rowid')], 'collections':[json.loads(r[0]) for r in self.db.execute('SELECT data FROM collections ORDER BY rowid')], 'workspace':migrate_workspace(json.loads(row[0])) if row else None, 'report':json.loads(report[0]) if report else None, 'preferences':self.get_preferences(), 'engine':{'implemented':True,'version':'greedy-scan-v1'}}
+        # load saved metadata for the ui and planner; this does not scan audio.
+        workspace_row = self.db.execute("SELECT data FROM settings WHERE key='workspace'").fetchone()
+        report_row = self.db.execute("SELECT data FROM settings WHERE key='import_report'").fetchone()
+        tracks = []
+        for row in self.db.execute('SELECT data FROM tracks ORDER BY rowid'):
+            track = json.loads(row[0])
+            track.pop('energy', None)  # ignore a retired field in older catalogs
+            tracks.append(track)
+        collections = []
+        for row in self.db.execute('SELECT data FROM collections ORDER BY rowid'):
+            collections.append(json.loads(row[0]))
+
+        workspace = None
+        if workspace_row is not None:
+            workspace = migrate_workspace(json.loads(workspace_row[0]))
+        report = None
+        if report_row is not None:
+            report = json.loads(report_row[0])
+        return {
+            'tracks': tracks,
+            'collections': collections,
+            'workspace': workspace,
+            'report': report,
+            'preferences': self.get_preferences(),
+            'engine': {'implemented': True, 'version': 'greedy-scan-v1'},
+        }
 
     def import_library(self, filePath, listsPath=None, pathMappings=None):
         file = Path(filePath).resolve()

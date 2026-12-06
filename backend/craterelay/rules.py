@@ -137,6 +137,7 @@ def goal_reached(state, request):
         if len(state['order']) == 0 or state['order'][-1] != request['closer']:
             return False
     if request['mode'] == 'tracks':
+        # count mode is exact; duration mode below allows a small tolerance.
         return len(state['order']) == request['targetCount']
     difference = abs(state['seconds'] - request['targetSeconds'])
     return difference <= request['durationTolerance']
