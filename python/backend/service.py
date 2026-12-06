@@ -2,8 +2,11 @@
 import json
 import sys
 from pathlib import Path
-from craterelay.catalog import Catalog
-from craterelay.planning_service import generate_for_workspace
+
+# make the presentation python folder importable when this file runs directly.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from backend.catalog import Catalog
+from backend.planning_service import generate_for_workspace
 
 
 def run():
@@ -18,7 +21,7 @@ def run():
             elif method=='export':result={'content':catalog.export_content(args['workspace'],args['format'])}
             elif method=='preferences':result=catalog.save_preferences(args['preferences'])
             elif method=='artwork':
-                from craterelay.artwork import read_artwork
+                from backend.artwork import read_artwork
                 result=read_artwork(args['filePath'])
             elif method=='media':result=catalog.media_path(args['trackId'])
             elif method=='locate':result=catalog.locate_media(args['trackId'],args['filePath'])

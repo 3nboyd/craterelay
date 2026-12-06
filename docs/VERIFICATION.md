@@ -87,3 +87,9 @@ Reformatted the VirtualDJ metadata reader and SQLite catalog setup/load for a re
 The recording setup uses a separate SQLite backup in `work/oral-exam-profile`, opened from a read-only source connection. It starts with Smart Crate 1, 44 selected candidates, target 6, spacing 0, shifts disabled and one pinned opener. Its actual UI sequence passed: Generate produced six unique songs with the opener preserved, explanations opened, Undo restored one song, and regeneration succeeded. The test left that recording profile reset to one opener. Personal catalogs and generated recording assets remain ignored by Git.
 
 VS Code tasks provide the three-song Python demo, a Mac recording-profile reset/launch, and Python checks. The oral script and personal narrative are local outputs rather than repository files.
+
+## Presentation file organization
+
+Moved the three presentation modules to `python/planner.py`, `python/scoring.py`, and `python/rules.py`. Parsing, catalog, application services, requirements and tests now live under `python/backend/`. Updated imports, the desktop service entry point, demo/recording setup, test discovery, packaging search paths and the build workflow. The planner remains 99 lines including comments; the algorithm is unchanged.
+
+All 36 Python tests and the three-song demo passed after relocation. Source Electron generation integration passed, including undo and save/restart persistence. The rebuilt standalone Python bundle loaded the copied 2,801-track catalog and generated a six-song result using the relocated modules. Saved VS Code workspaces point at the new Python import root. Historical paths above describe their earlier checkpoints; `full-software` retains its preserved structure.

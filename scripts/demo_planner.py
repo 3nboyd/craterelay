@@ -3,10 +3,10 @@
 import sys
 from pathlib import Path
 
-# the project keeps the algorithm under backend, so let python look there.
+# the project keeps the algorithm in the python folder, so let python look there.
 # the standalone copy imports the algorithm from its own folder instead.
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
-from craterelay.planner import generate_plan
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'python'))
+from planner import generate_plan
 
 # keep the data small enough to follow by hand. all songs last 3 minutes,
 # and the artists are different so artist spacing does not affect this demo.

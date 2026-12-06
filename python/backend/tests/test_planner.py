@@ -5,10 +5,10 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from craterelay.planner import generate_plan
-from craterelay.parsing import parse_key, key_name
-from craterelay.scoring import transition_cost
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from planner import generate_plan
+from backend.parsing import parse_key, key_name
+from scoring import transition_cost
 
 
 def song(name, bpm=120, key='C', duration=180, artist=None):
@@ -162,7 +162,7 @@ class PlannerTests(unittest.TestCase):
             return {'cost': cost, 'semitones': 0, 'performanceKey': 'C', 'keyRelation': 'example'}
 
         req = request(self.tracks[:3], fixed={0: 'a'}, fixedByTrack={'a': 0})
-        with patch('craterelay.rules.transition_cost', side_effect=edge):
+        with patch('rules.transition_cost', side_effect=edge):
             result = generate_plan(req)
         self.assertEqual(result['order'], ['a', 'b', 'c'])
         self.assertEqual(result['score'], 101)

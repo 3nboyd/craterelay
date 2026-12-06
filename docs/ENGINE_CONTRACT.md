@@ -1,6 +1,6 @@
 # Simple planner interface — final-project branch
 
-`backend/craterelay/planner.py` runs a greedy scan using a list, dictionary and set. There is no heap, recursion, backtracking, search deadline or branch limit. The fuller implementation is preserved on `full-software`.
+`python/planner.py` runs a greedy scan using a list, dictionary and set. There is no heap, recursion, backtracking, search deadline or branch limit. The fuller implementation is preserved on `full-software`.
 
 ## Inputs
 

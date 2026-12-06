@@ -71,7 +71,7 @@ function startCore() {
         ".venv",
         process.platform === "win32" ? "Scripts/python.exe" : "bin/python",
       );
-  const args = app.isPackaged ? [] : [path.join(root, "backend/service.py")];
+  const args = app.isPackaged ? [] : [path.join(root, "python/backend/service.py")];
   args.push(path.join(app.getPath("userData"), "catalog.sqlite"));
   core = spawn(executable, args, {
     stdio: ["pipe", "pipe", "pipe"],

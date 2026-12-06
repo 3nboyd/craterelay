@@ -1,7 +1,7 @@
 """Translate saved UI settings into the plain inputs used by planner.py."""
 import math
 import re
-from .planner import generate_plan
+from planner import generate_plan
 
 MAX_TRACKS = 100
 

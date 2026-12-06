@@ -5,10 +5,10 @@ import sqlite3
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
-from craterelay.catalog import Catalog
-from craterelay.planning_service import generate_for_workspace
-from craterelay.projects import BRIEF_DEFAULTS
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'python'))
+from backend.catalog import Catalog
+from backend.planning_service import generate_for_workspace
+from backend.projects import BRIEF_DEFAULTS
 
 root = Path(__file__).resolve().parents[1]
 profile = root / 'work' / 'oral-exam-profile'

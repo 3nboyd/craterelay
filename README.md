@@ -4,7 +4,7 @@ This is the **final-project** branch: the simpler version for the class video. T
 
 ## The algorithm to present
 
-Start with [backend/craterelay/planner.py](backend/craterelay/planner.py). It has one function, `generate_plan`, and uses:
+Start with [python/planner.py](python/planner.py). It has one function, `generate_plan`, and uses:
 
 - a **list** to keep the songs in playback order;
 - a **dictionary** to find each song by its id;
@@ -13,14 +13,24 @@ Start with [backend/craterelay/planner.py](backend/craterelay/planner.py). It ha
 
 There is no heap, recursion, backtracking, copied search tree, branch limit or deadline tuning in this version. A choice is final. The result can be worse than the fuller planner, and the simple walk can get stuck even when another order would work. It reports that honestly and keeps the existing draft.
 
+The three files to present are together at the top of the Python folder:
+
+```text
+python/
+  planner.py       # main algorithm, about 99 lines including comments
+  scoring.py       # music transition costs
+  rules.py         # valid choices and stopping conditions
+  backend/         # parsing, catalog, services, requirements and tests
+```
+
 Supporting files handle details outside the main class algorithm:
 
 | File | Job |
 | --- | --- |
-| `parsing.py` | Key labels, including the Camelot lookup table. |
+| `backend/parsing.py` | Key labels, including the Camelot lookup table. |
 | `scoring.py` | BPM/key/genre transition costs and controller-shift suggestions. |
 | `rules.py` | Check positions, anchors, locked blocks, must-play room and artist spacing. |
-| `planning_service.py` | Translate app settings and independently validate the result. |
+| `backend/planning_service.py` | Translate app settings and independently validate the result. |
 
 See [the short video walkthrough](docs/ALGORITHM_GUIDE.md), [interface details](docs/ENGINE_CONTRACT.md), and [how to switch versions](docs/VERSIONS.md).
 
@@ -36,7 +46,7 @@ Use Node 24 and Python 3.13:
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install -r backend/requirements.txt
+.venv/bin/python -m pip install -r python/backend/requirements.txt
 npm ci
 npm run build
 npm run desktop

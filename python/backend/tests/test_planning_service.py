@@ -2,9 +2,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from craterelay.catalog import Catalog
-from craterelay.planning_service import generate_for_workspace,make_request
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+from backend.catalog import Catalog
+from backend.planning_service import generate_for_workspace,make_request
 from test_catalog import workspace
 
 class ServiceTests(unittest.TestCase):

@@ -5,7 +5,7 @@ and artist spacing. they do not pick songs or try alternative orders.
 the simpler planner can get stuck even when a different order would work.
 """
 
-from .scoring import transition_cost
+from scoring import transition_cost
 
 
 def try_block(block, state, tracks, request):

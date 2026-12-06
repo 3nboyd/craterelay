@@ -2,7 +2,9 @@
 
 this guide is for the `final-project` branch. the fuller version is preserved at [full-software](https://github.com/3nboyd/craterelay/tree/full-software).
 
-the file to explain is **backend/craterelay/planner.py**. it has one function: `generate_plan`.
+the file to explain is **python/planner.py**. it has one function: `generate_plan`.
+
+`scoring.py` and `rules.py` sit beside it in `python/`. all other python support code is inside `python/backend/`, including `parsing.py`, `catalog.py`, and `planning_service.py`. the three top-level files are the ones to open for the algorithm walkthrough.
 
 ## the main idea
 

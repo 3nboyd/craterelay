@@ -4,8 +4,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from craterelay.catalog import Catalog,write_new_file
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+from backend.catalog import Catalog,write_new_file
 
 
 XML='''<VirtualDJ_Database Version="2026"><Song FilePath="D:/USB/A &amp; B.mp3"><Tags Title="A &amp; B" Author="Artist"/><Infos SongLength="120"/><Scan Bpm="0.5" Key="Am"/><Poi Pos="1.5" Type="cue" Num="1" Name="Intro"/><Poi Type="automix" Pos="0"/></Song><Song FilePath="D:/USB/Unknown.mp3"><Tags Title="Unknown"/></Song></VirtualDJ_Database>'''

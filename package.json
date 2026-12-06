@@ -9,7 +9,7 @@
     "dev": "vite --host 127.0.0.1",
     "desktop": "electron .",
     "build": "tsc --noEmit && vite build",
-    "test": "node scripts/python.cjs -m unittest discover -s backend/tests -v",
+    "test": "node scripts/python.cjs -m unittest discover -s python/backend/tests -v",
     "bundle:python": "node scripts/python.cjs scripts/bundle_backend.py",
     "package:mac": "npm run build && npm run bundle:python && electron-builder --mac dmg",
     "package:win": "npm run build && npm run bundle:python && electron-builder --win nsis",

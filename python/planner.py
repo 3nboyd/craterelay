@@ -9,8 +9,8 @@ there is no heap, recursion, backtracking, or search-limit tuning here.
 parsing, music scoring, and app rules are supporting helpers in other files.
 """
 
-from .parsing import parse_key
-from .rules import goal_reached, try_block
+from backend.parsing import parse_key
+from rules import goal_reached, try_block
 
 
 def generate_plan(request):

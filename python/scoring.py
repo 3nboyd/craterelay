@@ -4,7 +4,7 @@ the numbers here are preferences for this project, not data structures.
 rules.py calls transition_cost, and planner.py compares the returned costs.
 """
 
-from .parsing import key_name
+from backend.parsing import key_name
 
 
 def key_cost(left, right):
