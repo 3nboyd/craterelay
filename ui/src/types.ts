@@ -58,7 +58,7 @@ export type PlanSummary = {
   stats: { states: number; edgesScored: number; backtracks: number };
 };
 export type PlanResult = {
-  status: "ok" | "no_solution" | "search_limit";
+  status: "ok" | "greedy_dead_end";
   message?: string;
   entries?: Entry[];
   notes: string[];

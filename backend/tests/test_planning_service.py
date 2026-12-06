@@ -65,6 +65,27 @@ class ServiceTests(unittest.TestCase):
     def test_malformed_saved_explanations_are_rejected(self):
         self.w['draft']=[{'trackId':self.ids[0],'locked':False,'transitionLocked':False,'semitones':5}]
         with self.assertRaises(ValueError):self.catalog.save_workspace(self.w)
+
+    def test_greedy_dead_end_keeps_the_saved_draft(self):
+        import copy
+        import json
+
+        first = dict(self.data['tracks'][0])
+        first['duration'] = 200
+        with self.catalog.db:
+            self.catalog.db.execute('UPDATE tracks SET data=? WHERE id=?',
+                                    (json.dumps(first), first['id']))
+        self.w['brief']['target'] = 3
+        self.w['draft'] = [{'trackId': self.ids[2], 'locked': False,
+                            'transitionLocked': False,
+                            'anchor': {'kind': 'elapsed', 'value': '03:00'}}]
+        before = copy.deepcopy(self.w)
+        self.catalog.save_workspace(self.w)
+        result = generate_for_workspace(self.catalog, self.w, self.ids[:3])
+        self.assertEqual(result['status'], 'greedy_dead_end')
+        self.assertNotIn('entries', result)
+        self.assertEqual(self.catalog.load()['workspace'], before)
+        self.assertEqual(self.w, before)
         self.w['draft'][0]['semitones']=0;self.w['plan']={'algorithm':'x','score':'wrong'}
         with self.assertRaises(ValueError):self.catalog.save_workspace(self.w)
 

@@ -4,8 +4,9 @@ import sys
 import unittest
 from unittest.mock import patch
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from craterelay.planner import MinHeap, generate_plan
+from craterelay.planner import generate_plan
 from craterelay.parsing import parse_key, key_name
 from craterelay.scoring import transition_cost
 
@@ -22,30 +23,9 @@ def request(tracks, count=3, **changes):
               'mode': 'tracks', 'targetCount': count, 'targetSeconds': 600,
               'durationTolerance': 30, 'maxTracks': count,
               'artistSpacingSeconds': 0, 'allowSemitoneShift': False,
-              'transition': 'Blend', 'maxSeconds': 10, 'maxStates': 10000,
-              'branchLimit': 100}
+              'transition': 'Blend'}
     result.update(changes)
     return result
-
-
-class HeapTests(unittest.TestCase):
-    def test_heap_matches_sorted_input_with_ties(self):
-        rng = random.Random(42)
-        values = [(rng.randrange(15), i) for i in range(1000)]
-        heap = MinHeap()
-        for item in values:
-            heap.push(item)
-        self.assertEqual([heap.pop() for _ in values], sorted(values))
-        with self.assertRaises(IndexError):
-            heap.pop()
-
-    def test_interleaved_push_and_pop(self):
-        heap = MinHeap()
-        heap.push((5, 0)); heap.push((1, 0))
-        self.assertEqual(heap.pop(), (1, 0))
-        heap.push((0, 0))
-        self.assertEqual(heap.pop(), (0, 0))
-        self.assertEqual(heap.pop(), (5, 0))
 
 
 class ScoreTests(unittest.TestCase):
@@ -94,109 +74,121 @@ class ScoreTests(unittest.TestCase):
 
 class PlannerTests(unittest.TestCase):
     def setUp(self):
-        self.tracks=[song('a',120),song('b',121),song('c',122),song('d',125),song('e',128)]
+        self.tracks = [song('a', 120), song('b', 121), song('c', 122),
+                       song('d', 125), song('e', 128)]
 
-    def test_greedy_count_order_and_input_immutability(self):
-        req=request(self.tracks);before=copy.deepcopy(req)
-        result=generate_plan(req)
-        self.assertEqual(result['status'],'ok')
-        self.assertEqual(result['order'],['a','b','c'])
+    def test_count_order_is_repeatable_unique_and_does_not_change_the_input(self):
+        req = request(self.tracks)
+        before = copy.deepcopy(req)
+        result = generate_plan(req)
+        self.assertEqual(result['status'], 'ok')
+        self.assertEqual(result['order'], ['a', 'b', 'c'])
+        self.assertEqual(len(set(result['order'])), 3)
+        self.assertEqual(result['algorithm'], 'greedy-scan-v1')
         self.assertFalse(result['optimal'])
-        self.assertEqual(req,before)
-        self.assertEqual(result,generate_plan(req))
+        self.assertEqual(result['stats']['backtracks'], 0)
+        self.assertEqual(req, before)
+        self.assertEqual(result, generate_plan(req))
 
-    def test_required_tracks_and_fixed_slot(self):
-        req=request(self.tracks,required=['e'],fixed={1:'d'},fixedByTrack={'d':1})
-        result=generate_plan(req)
-        self.assertEqual(result['status'],'ok')
-        self.assertEqual(result['order'][1],'d')
-        self.assertIn('e',result['order'])
-        self.assertEqual(len(set(result['order'])),3)
+    def test_required_song_and_fixed_slot(self):
+        req = request(self.tracks, required=['e'], fixed={1: 'd'}, fixedByTrack={'d': 1})
+        result = generate_plan(req)
+        self.assertEqual(result['status'], 'ok')
+        self.assertEqual(result['order'][1], 'd')
+        self.assertIn('e', result['order'])
 
-    def test_locked_pair_is_one_block(self):
-        req=request(self.tracks,blocks=[['c','e'],['a'],['b'],['d']],required=['c','e'])
-        result=generate_plan(req)
-        self.assertEqual(result['status'],'ok')
-        self.assertEqual(result['order'].index('e'),result['order'].index('c')+1)
+    def test_locked_pair_stays_together(self):
+        req = request(self.tracks, blocks=[['c', 'e'], ['a'], ['b'], ['d']], required=['c', 'e'])
+        result = generate_plan(req)
+        self.assertEqual(result['status'], 'ok')
+        self.assertEqual(result['order'].index('e'), result['order'].index('c') + 1)
 
-    def test_elapsed_anchor_forces_backtracking_to_a_valid_prefix(self):
-        tracks=[song('a',100,duration=200),song('b',120,duration=180),song('c',121,duration=180)]
-        req=request(tracks,required=['c'],timeAnchors={'c':(180,1)})
-        result=generate_plan(req)
-        self.assertEqual(result['status'],'ok')
-        step=next(s for s in result['steps'] if s['trackId']=='c')
-        self.assertEqual(step['startSeconds'],180)
-        self.assertGreater(result['stats']['backtracks'],0)
+    def test_greedy_can_get_stuck_even_when_a_valid_order_exists(self):
+        tracks = [song('a', 100, duration=200), song('b', 120, duration=180),
+                  song('c', 121, duration=180)]
+        req = request(tracks, required=['c'], timeAnchors={'c': (180, 1)})
+        before = copy.deepcopy(req)
+        result = generate_plan(req)
+        self.assertEqual(result['status'], 'greedy_dead_end')
+        self.assertIn('A valid order may still exist', result['message'])
+        self.assertEqual(result['stats']['backtracks'], 0)
+        self.assertEqual(req, before)
 
-    def test_artist_spacing_is_a_hard_check(self):
-        tracks=[song('a',artist='same'),song('b',artist='same'),song('c',artist='other')]
-        req=request(tracks,3,artistSpacingSeconds=360)
-        result=generate_plan(req)
-        self.assertEqual(result['status'],'ok')
-        same=[i for i,t in enumerate(result['order']) if t in ('a','b')]
-        self.assertEqual(same,[0,2])
+        # b -> c -> a is valid. forcing that opener lets the simple walk find it.
+        req['fixed'] = {0: 'b'}
+        req['fixedByTrack'] = {'b': 0}
+        result = generate_plan(req)
+        self.assertEqual(result['status'], 'ok')
+        self.assertEqual(result['order'], ['b', 'c', 'a'])
+        self.assertEqual(result['steps'][1]['startSeconds'], 180)
 
-    def test_duration_target_and_closer(self):
-        req=request(self.tracks,mode='minutes',targetSeconds=540,durationTolerance=0,
-                    maxTracks=5,required=['e'],closer='e')
-        result=generate_plan(req)
-        self.assertEqual(result['status'],'ok')
-        self.assertEqual(result['seconds'],540)
-        self.assertEqual(result['order'][-1],'e')
+    def test_artist_spacing_is_enforced(self):
+        tracks = [song('a', artist='same'), song('b', artist='same'), song('c', artist='other')]
+        result = generate_plan(request(tracks, artistSpacingSeconds=360))
+        self.assertEqual(result['status'], 'ok')
+        same = [i for i, track_id in enumerate(result['order']) if track_id in ('a', 'b')]
+        self.assertEqual(same, [0, 2])
+
+    def test_duration_target_reserves_time_for_required_closer(self):
+        req = request(self.tracks, mode='minutes', targetSeconds=540, durationTolerance=0,
+                      maxTracks=5, required=['e'], closer='e')
+        result = generate_plan(req)
+        self.assertEqual(result['status'], 'ok')
+        self.assertEqual(result['seconds'], 540)
+        self.assertEqual(result['order'][-1], 'e')
 
     def test_locked_block_checks_artist_spacing_inside_the_block(self):
         tracks = [song('a', artist='same'), song('b', artist='same'), song('c')]
         req = request(tracks, blocks=[['a', 'b'], ['c']], required=['a', 'b'],
                       artistSpacingSeconds=360)
-        self.assertEqual(generate_plan(req)['status'], 'no_solution')
+        self.assertEqual(generate_plan(req)['status'], 'greedy_dead_end')
         req['artistSpacingSeconds'] = 180
+        self.assertEqual(generate_plan(req)['status'], 'ok')
+
+    def test_closer_is_not_chosen_early(self):
+        req = request(self.tracks, required=['a'], closer='a')
         result = generate_plan(req)
         self.assertEqual(result['status'], 'ok')
-        self.assertEqual(result['order'].index('b'), result['order'].index('a') + 1)
+        self.assertEqual(result['order'][-1], 'a')
+        self.assertEqual(len(result['order']), 3)
 
-    def test_expired_time_limit_is_not_reported_as_impossible(self):
-        req = request(self.tracks)
-        with patch('craterelay.planner.time.monotonic', side_effect=[0, 11]):
+    def test_local_cheapest_is_not_a_globally_cheapest_order(self):
+        weights = {('a', 'b'): 1, ('a', 'c'): 2, ('b', 'c'): 100, ('c', 'b'): 1}
+
+        def edge(left, right, left_shift, options):
+            cost = 0
+            if left is not None:
+                cost = weights[(left['id'], right['id'])]
+            return {'cost': cost, 'semitones': 0, 'performanceKey': 'C', 'keyRelation': 'example'}
+
+        req = request(self.tracks[:3], fixed={0: 'a'}, fixedByTrack={'a': 0})
+        with patch('craterelay.rules.transition_cost', side_effect=edge):
             result = generate_plan(req)
-        self.assertEqual(result['status'], 'search_limit')
-        self.assertEqual(result['stats']['states'], 0)
-
-    def test_impossible_is_distinct_from_a_search_limit(self):
-        req=request(self.tracks,required=['e'],timeAnchors={'e':(17,0)})
-        result=generate_plan(req)
-        self.assertEqual(result['status'],'no_solution')
-        req['maxStates']=1
-        self.assertEqual(generate_plan(req)['status'],'search_limit')
-
-    def test_branch_limit_does_not_claim_a_feasible_problem_is_impossible(self):
-        tracks=[song('a',100,duration=200),song('b',120,duration=180),song('c',121,duration=180)]
-        req=request(tracks,required=['c'],timeAnchors={'c':(180,1)},branchLimit=1)
-        self.assertEqual(generate_plan(req)['status'],'search_limit')
-        req['branchLimit']=100
-        self.assertEqual(generate_plan(req)['status'],'ok')
-
-    def test_a_greedy_result_does_not_claim_global_optimality(self):
-        weights={('a','b'):1,('a','c'):2,('b','c'):100,('c','b'):1}
-        def edge(left,right,left_shift,options):
-            cost=0 if left is None else weights.get((left['id'],right['id']),999)
-            return {'cost':cost,'semitones':0,'performanceKey':'C','keyRelation':'example'}
-        req=request(self.tracks[:3],fixed={0:'a'},fixedByTrack={'a':0})
-        with patch('craterelay.planner.transition_cost',side_effect=edge):
-            result=generate_plan(req)
-        self.assertEqual(result['order'],['a','b','c'])
-        self.assertEqual(result['score'],101)
+        self.assertEqual(result['order'], ['a', 'b', 'c'])
+        self.assertEqual(result['score'], 101)
         self.assertFalse(result['optimal'])
-        self.assertLess(weights[('a','c')]+weights[('c','b')],result['score'])
+        self.assertEqual(weights[('a', 'c')] + weights[('c', 'b')], 3)
 
-    def test_small_random_results_always_obey_count_and_fixed_slot(self):
-        rng=random.Random(12)
-        for _ in range(25):
-            tracks=[song(str(i),rng.randint(80,150),rng.choice(['C','Am','G','D'])) for i in range(6)]
-            req=request(tracks,4,required=['5'],fixed={2:'4'},fixedByTrack={'4':2})
-            result=generate_plan(req)
-            self.assertEqual(result['status'],'ok')
-            self.assertEqual(len(set(result['order'])),4)
-            self.assertEqual(result['order'][2],'4')
-            self.assertIn('5',result['order'])
+    def test_small_random_orders_obey_count_required_and_fixed_position(self):
+        rng = random.Random(12)
+        for case in range(100):
+            tracks = []
+            for i in range(6):
+                tracks.append(song(str(i), rng.randint(80, 150), rng.choice(['C', 'Am', 'G', 'D'])))
+            req = request(tracks, 4, required=['5'], fixed={2: '4'}, fixedByTrack={'4': 2})
+            with self.subTest(case=case):
+                result = generate_plan(req)
+                self.assertEqual(result['status'], 'ok')
+                self.assertEqual(len(set(result['order'])), 4)
+                self.assertEqual(result['order'][2], '4')
+                self.assertIn('5', result['order'])
 
-if __name__=='__main__':unittest.main()
+    def test_too_few_eligible_songs_gives_an_honest_greedy_failure(self):
+        req = request(self.tracks[:2], count=3)
+        result = generate_plan(req)
+        self.assertEqual(result['status'], 'greedy_dead_end')
+        self.assertNotIn('order', result)
+
+
+if __name__ == '__main__':
+    unittest.main()

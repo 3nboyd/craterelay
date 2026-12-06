@@ -107,7 +107,7 @@ class Catalog:
     def load(self):
         row = self.db.execute("SELECT data FROM settings WHERE key='workspace'").fetchone()
         report = self.db.execute("SELECT data FROM settings WHERE key='import_report'").fetchone()
-        return {'tracks':[{k:v for k,v in json.loads(r[0]).items() if k!='energy'} for r in self.db.execute('SELECT data FROM tracks ORDER BY rowid')], 'collections':[json.loads(r[0]) for r in self.db.execute('SELECT data FROM collections ORDER BY rowid')], 'workspace':migrate_workspace(json.loads(row[0])) if row else None, 'report':json.loads(report[0]) if report else None, 'preferences':self.get_preferences(), 'engine':{'implemented':True,'version':'greedy-min-heap-v1'}}
+        return {'tracks':[{k:v for k,v in json.loads(r[0]).items() if k!='energy'} for r in self.db.execute('SELECT data FROM tracks ORDER BY rowid')], 'collections':[json.loads(r[0]) for r in self.db.execute('SELECT data FROM collections ORDER BY rowid')], 'workspace':migrate_workspace(json.loads(row[0])) if row else None, 'report':json.loads(report[0]) if report else None, 'preferences':self.get_preferences(), 'engine':{'implemented':True,'version':'greedy-scan-v1'}}
 
     def import_library(self, filePath, listsPath=None, pathMappings=None):
         file = Path(filePath).resolve()

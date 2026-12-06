@@ -74,4 +74,4 @@ print('Total cost:', result['score'])
 
 # finding a valid order does not prove we found the cheapest possible order.
 print('Optimal?', result['optimal'])
-print('Search stats:', result['stats'])
+print('Candidate transitions checked:', result['stats']['edgesScored'])

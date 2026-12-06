@@ -149,7 +149,8 @@ def generate_for_workspace(catalog, workspace, pool_ids):
     workspace, request, skipped = make_request(catalog, workspace, pool_ids)
     result = generate_plan(request)
     result['notes'] = []
-    result['notes'].append('Greedy heuristic; the first valid order is returned, not a proven optimum.')
+    result['notes'].append('Simple greedy scan; the result is not a proven optimum.')
+    result['notes'].append('Each choice is final. No backtracking; a different order may work if this one gets stuck.')
     result['notes'].append('Timing uses full track lengths, without cue trimming or overlap.')
     if request['mode'] == 'minutes':
         result['notes'].append(f"Duration tolerance: ±{request['durationTolerance']:g} seconds.")

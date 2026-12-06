@@ -1033,9 +1033,8 @@ export function App() {
                       ))}
                     </ol>
                     <p>
-                      {workspace.plan.stats.states} states ·{" "}
-                      {workspace.plan.stats.edgesScored} scored candidate edges
-                      · {workspace.plan.stats.backtracks} backtracks
+                      {workspace.plan.stats.edgesScored} candidate transitions
+                      checked
                     </p>
                   </details>
                 )}

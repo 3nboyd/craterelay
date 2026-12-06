@@ -1,4 +1,8 @@
-# Verification checkpoint — November 30, 2026
+# Verification history
+
+Branch: **final-project**. Earlier heap/backtracking checkpoints below describe the preserved **full-software** implementation. Current class-version results are recorded at the end.
+
+## Initial checkpoint — November 30, 2026
 
 The checked story is: native file selection → Python XML adapter → application SQLite → React collection → manual set → project save/reopen → new-file playlist export.
 
@@ -54,3 +58,21 @@ The source backup and reproducible comparison script are under `work/planner-bef
 Moved `parse_key` and `key_name` into `parsing.py`, and `key_cost` and `transition_cost` into `scoring.py`. The main planner now contains 381 lines, down from 555, focusing on the custom heap, block checks, state copying and search. Short line-specific comments appear beside code; broader explanations stay above their sections.
 
 All eight class/function definitions have identical Python syntax trees to the pre-split source, excluding comments and source locations. All 38 tests passed, as did the same 2,769-label/600-request comparison and standalone demo. The Python bundle and Apple Silicon app were rebuilt, and the packaged generation integration check passed with the new module imports, including undo and save/restart persistence. The pre-split backup is under `work/planner-before-split/`.
+
+## December 6, 2026: final-project branch
+
+The fuller implementation was committed and pushed to `full-software` at `291be4716af8da217dce6e7a6db4411a00159de5` before simplifying it. The existing remote `main` remained at `481559ac8dc9bb6df2e9ff5cc2399514d89b26f8`.
+
+The class planner is one 92-line function, including comments and whitespace. It uses a list, dictionary, set and a running minimum over eligible next blocks. The heap, recursion, path copying, backtracking, required-song priority bonus and search-limit tuning have been removed. Parsing/scoring remain supporting helpers; `rules.py` keeps candidate eligibility checks separate from the choice algorithm.
+
+Checks completed for this version:
+
+- All 36 Python tests passed, including 100 seeded random count/fixed/required cases, locked blocks, spacing, timing, duration/closer checks, input preservation, and honest greedy failure. Obsolete heap and backtracking-limit tests remain with the full version; class tests cover its deliberately weaker behavior instead.
+- A test demonstrates a feasible request that greedy misses, then finds it when given the successful opener. Another shows a locally cheapest order costing 101 while an alternative costs 3.
+- A genuine `greedy_dead_end` preserves both the caller's workspace and the saved catalog draft, with no partial result entries.
+- TypeScript compilation and the Vite production build passed.
+- Source Electron generation integration passed.
+- The bundled Python backend and unsigned Apple Silicon app were rebuilt. The packaged app passed generation through the native bridge, pinned opener preservation, explanations, undo, semitone preference, invalid-target preservation, and save/restart persistence.
+- The standalone five-file demo returned `a -> b -> c`, total cost `3.3237`, and `Optimal? False`.
+
+The current algorithm identifier is `greedy-scan-v1`. There is no optimality guarantee, no proof of infeasibility on failure, and no new Windows/Intel/signing verification. Private snapshots and personal catalogs remain outside Git; integration checks use separate copied catalogs.

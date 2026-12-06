@@ -1,6 +1,6 @@
 # Crate Relay — current product plan
 
-Updated November 30, 2026. This document supersedes the archived research plan.
+Updated December 6, 2026 for the **final-project** branch. The fuller software is preserved on **full-software**. This document supersedes the archived research plan.
 
 ## Product
 
@@ -26,7 +26,7 @@ Album covers are read from embedded audio artwork when available. Their absence 
 - **Electron main:** native dialogs, isolated IPC, Python lifecycle, controlled audio streaming, new-file export and artwork thumbnails.
 - **React/TypeScript:** dark interface, source selection/search, manual BPM graph, inline anchors/brief, settings and preview controls.
 - **Python services:** read-only adapters, provenance/raw fields, application SQLite, project validation/migration, embedded-artwork reading and export serialization.
-- **Python algorithm:** the class-level greedy core in `planner.py` implements transition costs, heap-based candidate selection, required/locked/timed constraints and bounded backtracking. The application adapter remains separate. It returns the first feasible modeled draft, without an optimality guarantee.
+- **Python algorithm:** the simple core in `planner.py` scans candidate blocks and keeps the cheapest valid choice, using a list, dictionary and set. It has no heap, recursion or backtracking. Parsing, music costs, and app rule checks are separate helpers. It returns a feasible modeled draft or an honest greedy-dead-end result; a feasible request can be missed.
 
 The visual set graph draws the manual order. It is not a candidate-transition graph or an optimization result.
 
@@ -38,7 +38,7 @@ Store raw and normalized BPM/key, duration, source paths, lists, cues/loops and 
 
 The app stores its own catalog in per-user application data. Private USB snapshots and music are excluded from packages. Project JSON version 2 preserves the brief, selected pool, ordered entries, anchors and locks. Version 1 projects migrate without losing these selections or anchors; retired fields are dropped.
 
-The half-step checkbox records `allowSemitoneShift`: the future engine may consider controller key shifts of ±1 semitone. It is distinct from half/double-time tempo matching and does not transpose audio previews or automatically change a track's displayed key.
+The half-step checkbox records `allowSemitoneShift`: the scoring helper may consider controller key shifts of ±1 semitone. It is distinct from half/double-time tempo matching and does not transpose audio previews or automatically change a track's displayed key.
 
 ## Next steps
 

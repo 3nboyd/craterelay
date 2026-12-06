@@ -1,45 +1,39 @@
-# Planner interface
+# Simple planner interface — final-project branch
 
-The implemented algorithm lives in `backend/craterelay/planner.py`. It uses a custom min-heap, dictionaries, sets, a greedy walk through an implicit directed weighted graph, and limited backtracking. See ALGORITHM_GUIDE.md for the class presentation walkthrough.
+`backend/craterelay/planner.py` runs a greedy scan using a list, dictionary and set. There is no heap, recursion, backtracking, search deadline or branch limit. The fuller implementation is preserved on `full-software`.
 
-Key-label parsing and display names live in `parsing.py`; musical transition costs live in `scoring.py`. The planner imports these helpers so its source stays focused on the data structures and search. The request/result interface is unchanged.
+## Inputs
 
-## Application entry point
+The app sends its workspace and selected pool through Electron to `planning_service.py`. That service validates the workspace, filters excluded/ineligible tracks, includes required songs, groups locked chains, and translates anchors into plain values.
 
-The renderer sends `generate({workspace, poolIds})` over the native bridge. `backend/craterelay/planning_service.py` validates the workspace, reads catalog records, filters excluded/ineligible tracks, adds required/anchored/locked tracks to the pool, groups locked pairs, and translates clock/progress anchors.
+The core's normalized request contains:
 
-It calls the pure `generate_plan(request)` function with normalized tracks and constraints. The algorithm imports no Electron, database, XML or audio code.
+- `tracks`: ids, titles, artists, durations, bpm, key and genre;
+- `blocks`: disjoint nonempty lists of song ids; a locked chain is one block;
+- `required`, `fixed`, `fixedByTrack`, `timeAnchors`, and optional `closer`;
+- `mode`, `targetCount`, `targetSeconds`, `durationTolerance`, and `maxTracks`;
+- `artistSpacingSeconds`, `allowSemitoneShift`, and `transition`.
 
-Normalized request fields:
+A fresh scan chooses the lowest-cost valid next block. Ties keep the first block in input order. There is no required-song priority bonus; rule checks reserve enough count slots or duration for remaining required songs.
 
-- `tracks`: ID, title, tagged artists, positive known duration, BPM/key and genre.
-- `blocks`: disjoint lists of song IDs; a block is one song or a locked adjacent chain.
-- `required`: all must-play, anchored and locked song IDs.
-- `fixed` / `fixedByTrack`: exact zero-based slot requirements in both directions.
-- `timeAnchors`: ID to target seconds and tolerance.
-- `closer`: optional required last song.
-- `mode`, `targetCount`, `targetSeconds`, `durationTolerance`, `maxTracks`.
-- `artistSpacingSeconds`, `allowSemitoneShift`, `transition`.
-- Optional test/search limits: `maxSeconds`, `maxStates`, `branchLimit`.
+## Results
 
-## Result
+- `ok`: the walk found an order that satisfies the modeled rules. `optimal` remains false.
+- `greedy_dead_end`: no next candidate fits the current partial order. Another order may still work. No partial order is applied to the app.
 
-The core returns `ok`, `no_solution` or `search_limit`. A successful result has ordered IDs, a per-song step list, start times, edge costs, chosen semitone shifts, planned performance keys, total full-track duration, score and search statistics. `optimal` is always false.
+Success includes `order`, `steps`, `seconds`, `score`, `algorithm: greedy-scan-v1` and statistics. `backtracks` stays zero for compatibility with saved plan records; the code does not backtrack.
 
-The application service independently checks returned IDs, count/duration, fixed slots, required songs, locked pairs, time anchors, artist spacing and allowed shifts. It reconstructs saved graph entries with the original anchor/lock fields. The renderer applies the result only if the user has not changed the workspace while generation was running. It saves the plan summary and explanations through the normal autosave path. Failed generation leaves the prior draft intact; successful generation is undoable.
+The service independently checks returned ids, uniqueness, required songs, count/duration, fixed slots, locked pairs, timed anchors, spacing and allowed shifts. The renderer only applies an `ok` result if the workspace has not changed during generation. Failed generation preserves the existing draft; success can be undone.
 
-Manual changes to order, brief, must-play or exclusion rules clear stale scoring/shift suggestions. Renaming a set does not invalidate its plan. Regeneration preserves fixed track positions and pair adjacency; it may choose new controller-shift suggestions.
+## Supporting helpers
+
+- `parsing.py`: numeric keys and display labels;
+- `scoring.py`: musical transition costs;
+- `rules.py`: candidate eligibility and the goal check;
+- `planning_service.py`: app input conversion and independent output validation.
 
 ## Modeled limits
 
-- Count targets are exact and capped at 100 tracks.
-- Duration targets allow ±5%, capped at 60 seconds; no overlap or cue trimming is modeled.
-- Elapsed-time anchors allow ±1 second; clock and intermediate duration-progress anchors allow ±30 seconds. Clock times wrap across midnight.
-- Count-mode progress anchors map to slots; duration 0%/100% means opener/closer.
-- Artist spacing uses tagged artist starts, with common comma/semicolon/feat splitting; aliases and every collaboration naming style are not resolved.
-- Missing/invalid durations exclude a track; a required one causes a clear error. Unknown key/BPM carries a penalty instead of a guessed value.
-- Half-step permission enables ±1-semitone controller suggestions, separate from half/double-time BPM interpretation. Previews and ordinary playlists do not transpose audio.
-- Key costs are heuristic tag comparisons. Continuous pitch changes from tempo adjustment without key lock are not modeled and are disclosed in result notes.
-- The default search tries up to 8 candidates per state, 2,000 expanded states, 5 seconds and 100 tracks. A limited failure is not a proof of infeasibility.
+Count targets are exact and capped at 100 songs. Duration targets allow ±5%, capped at 60 seconds. Timing adds full track lengths without cue trimming or overlap. Elapsed anchors allow ±1 second; clock and duration-progress anchors allow ±30 seconds. Artist spacing uses tagged artist start times. Missing durations exclude tracks; unknown bpm/key gets a penalty. Key shifts are controller suggestions and do not transpose previews or exported audio.
 
-No energy input, curve, score or analysis is part of the planner.
+These rules can cause the simple greedy walk to fail on a feasible request. It does not retry different prefixes or prove infeasibility. For an easy class demo, use a small pool, a track-count target, no artist-spacing requirement and optionally a fixed opener.

@@ -1,6 +1,6 @@
 # Desktop checkpoint — 0.2.0
 
-Updated November 30, 2026. Product: **Crate Relay**.
+Updated December 6, 2026. Product: **Crate Relay**. Branch: **final-project**. The fuller planner is preserved on **full-software**.
 
 Working:
 
@@ -17,7 +17,7 @@ Working:
 
 Removed: all energy UI/model inputs, the energy canvas, the brief popup, and absolute min/max BPM constraints. The older research plan is archived and superseded by PROJECT_PLAN.md.
 
-Implemented in 0.2.0: a separate, readable Python greedy planner with a custom min-heap, implicit weighted graph, sets/dictionaries and bounded backtracking. Generate uses the selected pool or current source, preserves required/locked/anchored constraints, saves explanations and controller key-shift suggestions, and supports undo. It returns a feasible modeled draft, not a globally optimal result. Preview audio is not transposed. Rich alternatives, automatic repair and cue/overlap-aware timing remain future work.
+Class version: a simple Python greedy scan over an implicit weighted graph, using a list, dictionary and set. There is no heap, recursion or backtracking. Music parsing/scoring and eligibility checks are separate helpers. The scan can get stuck where the fuller planner succeeds; a dead end is not a proof that the request is impossible. Generate uses the selected pool or current source, preserves required/locked/anchored constraints, saves explanations and controller key-shift suggestions, and supports undo. It returns a feasible modeled draft, not a globally optimal result. Preview audio is not transposed. Rich alternatives, automatic repair and cue/overlap-aware timing remain future work.
 
 Still planned: additional vendor binary readers, full-library media availability checks, portable project relinking, owner-supplied timing/scoring, Windows execution verification, Intel Mac builds, signing/notarization and public distribution.
 
