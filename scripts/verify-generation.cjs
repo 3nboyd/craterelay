@@ -32,85 +32,53 @@ let app;
   let page = await launch();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page
-    .locator(".source-item")
-    .filter({ hasText: "Smart Crate 1" })
-    .click();
-  await page
-    .getByRole("combobox", { name: "Plan by", exact: true })
-    .selectOption("tracks");
-  await page.getByLabel("Target", { exact: true }).fill("6");
-  await page
-    .getByRole("button", { name: "Select all (44)", exact: true })
-    .click();
-  // Pin one real song as the opener before generating.
+  await expect(page.getByLabel("Target", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Plan by", exact: true })).toHaveCount(0);
+  await expect(page.getByText("More rules", { exact: true })).toHaveCount(0);
+  await page.locator(".source-item").filter({ hasText: "Smart Crate 1" }).click();
+  for (let i = 0; i < 3; i++)
+    await page.locator(".track-row input[type=checkbox]").nth(i).check();
   const title = await page.locator(".track-info strong").first().innerText();
-  await page
-    .locator(".track-row")
-    .first()
-    .getByRole("button", { name: `Add anchor for ${title}`, exact: true })
-    .click();
-  await expect(page.locator(".graph-card")).toHaveCount(1);
+  await page.locator(".track-row").first()
+    .getByRole("button", { name: `Add anchor for ${title}`, exact: true }).click();
+  await page.screenshot({ path: path.join(base, "library-and-opener.png") });
   await page.getByRole("button", { name: "Generate", exact: true }).click();
-  await expect(page.locator(".graph-card")).toHaveCount(6, { timeout: 20000 });
+  await expect(page.locator(".graph-card")).toHaveCount(3, { timeout: 20000 });
   await expect(page.locator(".graph-name strong").first()).toHaveText(title);
-  await expect(page.locator(".graph-card.anchored")).toHaveCount(1);
   await page.getByText("Why this order", { exact: true }).click();
-  await expect(page.locator(".plan-details")).toContainText(
-    "not a proven optimum",
-  );
-  await expect(page.getByText("Saved locally", { exact: true })).toBeVisible();
-  const saved = await page.evaluate(() => window.crate.load());
-  if (!saved.workspace.plan || saved.workspace.draft.length !== 6)
-    throw new Error("Generated plan not persisted");
+  await expect(page.locator(".plan-details")).toContainText("not a proven optimum");
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.locator(".graph-card")).toHaveCount(1);
-  await expect(page.locator(".plan-details")).toHaveCount(0);
-  await page
-    .getByRole("checkbox", { name: /Allow half-step key shifts/ })
-    .check();
+  await page.getByRole("button", { name: "Select all (44)", exact: true }).click();
   await page.getByRole("button", { name: "Generate", exact: true }).click();
-  await expect(page.locator(".graph-card")).toHaveCount(6, { timeout: 20000 });
-  await expect(page.getByText("Saved locally", { exact: true })).toBeVisible();
-  // A failing request must leave the valid order untouched.
+  await expect(page.locator(".graph-card")).toHaveCount(44, { timeout: 20000 });
   const before = await page.locator(".graph-name strong").allTextContents();
-  await page.getByLabel("Target", { exact: true }).fill("100");
+  if (new Set(before).size !== 44) throw new Error("Repeated songs in the route");
+  await page.getByRole("button", { name: "Clear all", exact: true }).click();
+  await page.getByRole("button", { name: /^All tracks / }).click();
   await page.getByRole("button", { name: "Generate", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("only 44");
-  await expect(page.locator(".graph-card")).toHaveCount(6);
-  const after = await page.locator(".graph-name strong").allTextContents();
-  if (JSON.stringify(before) !== JSON.stringify(after))
+  await expect(page.getByRole("status")).toContainText("up to 100");
+  await expect(page.locator(".graph-card")).toHaveCount(44);
+  if (JSON.stringify(before) !== JSON.stringify(await page.locator(".graph-name strong").allTextContents()))
     throw new Error("Failed generation changed the set");
-  await page.getByLabel("Target", { exact: true }).fill("6");
-  await page.getByRole("button", { name: "Generate", exact: true }).click();
-  await expect(page.locator(".plan-details")).toBeVisible();
-  await page.screenshot({ path: path.join(base, "generated.png") });
+  await page.getByRole("button", { name: "Workspace guide", exact: true }).click();
+  await page.getByRole("button", { name: "Explore fictional demo", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Back to my library", exact: true })).toBeVisible();
+  await expect(page.locator(".graph-card")).toHaveCount(5);
+  await page.getByRole("button", { name: "Back to my library", exact: true }).click();
+  await expect(page.locator(".graph-card")).toHaveCount(44, { timeout: 20000 });
+  await expect(page.getByRole("button", { name: "Back to my library", exact: true })).toHaveCount(0);
   await expect(page.getByText("Saved locally", { exact: true })).toBeVisible();
+  await page.screenshot({ path: path.join(base, "generated.png") });
   await app.close();
   page = await launch();
-  await expect(page.locator(".graph-card")).toHaveCount(6);
-  await expect(page.locator(".plan-details")).toBeVisible();
+  await expect(page.locator(".graph-card")).toHaveCount(44);
   if (errors.length) throw new Error(errors.join("\n"));
-  console.log(
-    JSON.stringify(
-      {
-        passed: true,
-        checks: [
-          "UI → native bridge → Python greedy core → graph",
-          "fixed opener preserved",
-          "six unique tracks",
-          "transition explanations",
-          "undo",
-          "half-step preference",
-          "invalid target preserves old set",
-          "save/restart persistence",
-        ],
-        artifacts: base,
-      },
-      null,
-      2,
-    ),
-  );
+  console.log(JSON.stringify({passed:true, checks:[
+    "settings bar removed", "all selected songs arranged", "fixed opener",
+    "transition explanations", "undo", "large-pool error preserves route",
+    "demo exit restores real library and saved route", "save/restart persistence"
+  ], artifacts:base}, null, 2));
   await app.close();
 })().catch(async (error) => {
   console.error(error);

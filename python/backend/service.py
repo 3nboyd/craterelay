@@ -25,7 +25,7 @@ def run():
                 result=read_artwork(args['filePath'])
             elif method=='media':result=catalog.media_path(args['trackId'])
             elif method=='locate':result=catalog.locate_media(args['trackId'],args['filePath'])
-            elif method=='generate':result=generate_for_workspace(catalog,args['workspace'],args['poolIds'])
+            elif method=='generate':result=generate_for_workspace(catalog,args['workspace'],args['poolIds'],args.get('arrangeAll',False))
             elif method=='validate':result=catalog.validate_workspace(args['workspace'])
             else:raise ValueError('Unknown service method.')
             response={'id':request['id'],'result':result}

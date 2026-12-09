@@ -25,7 +25,6 @@ import {
 } from "lucide-react";
 import { usePreview } from "./usePreview";
 import { PreviewBar } from "./PreviewBar";
-import { BriefControls } from "./BriefControls";
 import { SetGraph } from "./SetGraph";
 import { LibraryTrackRow } from "./LibraryTrackRow";
 import { SettingsPage } from "./SettingsPage";
@@ -455,6 +454,7 @@ export function App() {
     notify("Fictional demo library. Your real catalog is unchanged.");
   }
   async function leaveDemo() {
+    player.stop();
     if (!window.crate) {
       setDemo(false);
       setLibrary({ ...library, tracks: [], collections: [] });
@@ -468,6 +468,9 @@ export function App() {
       setDemo(false);
       setHistory([]);
       setScope("all");
+      setQuery("");
+      setSaveState("Saved locally");
+      notify("Your music library is back.");
     } catch (e) {
       notify(err(e));
     }
@@ -486,6 +489,7 @@ export function App() {
       const result = await window.crate.generate({
         workspace: snapshot,
         poolIds,
+        arrangeAll: true,
       });
       if (workspaceRef.current !== snapshot) {
         notify(
@@ -503,6 +507,13 @@ export function App() {
       player.stop();
       change({
         ...snapshot,
+        brief: {
+          ...emptyWorkspace().brief,
+          startTime: snapshot.brief.startTime,
+          mode: "tracks",
+          target: result.entries.length,
+          artistSpacing: 0,
+        },
         draft: result.entries,
         plan: {
           algorithm: result.algorithm!,
@@ -733,7 +744,7 @@ export function App() {
               <div className="header-actions">
                 {demo && (
                   <button className="button" onClick={leaveDemo}>
-                    Exit demo
+                    Back to my library
                   </button>
                 )}
                 <button
@@ -758,10 +769,6 @@ export function App() {
                 </button>
               </div>
             </header>
-            <BriefControls
-              brief={workspace.brief}
-              onChange={(brief) => patch({ brief })}
-            />
             <div className="workspace-grid">
               <section className="library-panel">
                 <div className="panel-heading">
@@ -997,7 +1004,6 @@ export function App() {
                             : "Manual order"
                           : "Ready for your first track"}
                   </span>
-                  <span>{workspace.brief.transition}</span>
                 </div>
                 {workspace.plan && (
                   <details className="plan-details">
@@ -1045,7 +1051,7 @@ export function App() {
                   </div>
                   <button
                     className="button engine-button"
-                    title="Generate a greedy draft from your selected pool or current source"
+                    title="Arrange all selected songs, or all songs in the current list"
                     disabled={generating}
                     onClick={generate}
                   >
@@ -1276,10 +1282,10 @@ export function App() {
                 </p>
               </li>
               <li>
-                <strong>Make the brief yours.</strong>
+                <strong>Arrange your songs.</strong>
                 <p>
-                  Choose a set length, pin tracks and set transition
-                  preferences.
+                  Select the songs you want and click Generate. The planner
+                  arranges the whole pool using tempo and key.
                 </p>
               </li>
               <li>

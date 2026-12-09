@@ -16,11 +16,17 @@ def artist_names(value):
     return sorted(set(part.strip() for part in parts if part.strip()))
 
 
-def make_request(catalog, workspace, pool_ids):
+def make_request(catalog, workspace, pool_ids, arrange_all=False):
     workspace = catalog.validate_workspace(workspace)
     all_tracks = {track['id']: track for track in catalog.load()['tracks']}
     if not isinstance(pool_ids, list) or any(not isinstance(t, str) or t not in all_tracks for t in pool_ids):
         raise ValueError('The candidate pool contains unknown tracks.')
+    if arrange_all:
+        # the class app arranges the whole pool, without hidden saved settings.
+        workspace = {**workspace, 'brief': {**workspace['brief'],
+            'mode': 'tracks', 'target': 1, 'transition': 'Blend',
+            'artistSpacing': 0, 'explicitPolicy': 'Any / unknown allowed',
+            'keyLock': True, 'allowSemitoneShift': False}}
     brief = workspace['brief']
     mode = brief['mode']
     target_count = int(brief['target'])
@@ -36,6 +42,7 @@ def make_request(catalog, workspace, pool_ids):
     chains = []
     draft = workspace['draft']
     current_chain = []
+    progress_anchors = []
 
     def fix(slot, track_id):
         if slot in fixed and fixed[slot] != track_id:
@@ -71,7 +78,7 @@ def make_request(catalog, workspace, pool_ids):
             seconds = (clock_seconds(value) - clock_seconds(brief['startTime'])) % 86400
             time_anchors[track_id] = (seconds, 30.0)
         elif mode == 'tracks':
-            fix(round((target_count - 1) * float(value) / 100), track_id)
+            progress_anchors.append((track_id, float(value)))
         elif float(value) == 0:
             fix(0, track_id)
         elif float(value) == 100:
@@ -111,6 +118,15 @@ def make_request(catalog, workspace, pool_ids):
                        'artists': artists, 'duration': float(track['duration']),
                        'bpm': bpm, 'key': track.get('key', ''), 'genre': track.get('genre', '')})
     available = {track['id'] for track in tracks}
+    if arrange_all:
+        target_count = len(available)
+        if target_count == 0:
+            raise ValueError('No eligible songs are available to arrange.')
+        if target_count > MAX_TRACKS:
+            raise ValueError('Select up to 100 songs to arrange in the class version.')
+        workspace['brief']['target'] = target_count
+    for track_id, progress in progress_anchors:
+        fix(round((target_count - 1) * progress / 100), track_id)
     if not required.issubset(available):
         raise ValueError('A required track is missing from the eligible pool.')
     if mode == 'tracks' and target_count > len(available):
@@ -145,8 +161,8 @@ def make_request(catalog, workspace, pool_ids):
                        'transition': brief['transition']}, skipped
 
 
-def generate_for_workspace(catalog, workspace, pool_ids):
-    workspace, request, skipped = make_request(catalog, workspace, pool_ids)
+def generate_for_workspace(catalog, workspace, pool_ids, arrange_all=False):
+    workspace, request, skipped = make_request(catalog, workspace, pool_ids, arrange_all)
     result = generate_plan(request)
     result['notes'] = []
     result['notes'].append('Simple greedy scan; the result is not a proven optimum.')

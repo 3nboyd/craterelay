@@ -157,6 +157,7 @@ export type Bridge = {
   generate: (request: {
     workspace: Workspace;
     poolIds: string[];
+    arrangeAll?: boolean;
   }) => Promise<PlanResult>;
 };
 declare global {

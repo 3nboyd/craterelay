@@ -15,6 +15,20 @@ class ServiceTests(unittest.TestCase):
         self.data=self.catalog.import_library(str(file));self.ids=[t['id'] for t in self.data['tracks']]
         self.w=workspace(self.ids);self.w['draft']=[];self.w['brief'].update(mode='tracks',target=4,artistSpacing=0)
     def tearDown(self):self.catalog.db.close();self.temp.cleanup()
+    def test_arrange_all_ignores_old_brief_and_keeps_required_tracks(self):
+        self.w['brief'].update(mode='minutes',target=90,artistSpacing=1440,
+                               explicitPolicy='Clean only',allowSemitoneShift=True)
+        self.w['banned']=[self.ids[0]]
+        self.w['draft']=[{'trackId':self.ids[-1],'locked':False,
+                         'transitionLocked':False,
+                         'anchor':{'kind':'progress','value':'100'}}]
+        self.catalog.save_workspace(self.w)
+        result=generate_for_workspace(self.catalog,self.w,self.ids[:5],arrange_all=True)
+        self.assertEqual(result['status'],'ok')
+        self.assertEqual(set(result['order']),set(self.ids[1:5]+[self.ids[-1]]))
+        self.assertEqual(result['order'][-1],self.ids[-1])
+        self.assertTrue(all(step['semitones']==0 for step in result['steps']))
+        self.assertEqual(self.catalog.load()['workspace'],self.w)
     def test_pool_bans_required_and_source_immutability(self):
         self.w['banned']=[self.ids[0]];self.w['mustPlay']=[self.ids[-1]]
         result=generate_for_workspace(self.catalog,self.w,self.ids[:6])

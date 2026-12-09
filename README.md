@@ -12,8 +12,8 @@ Built for my Data Structures final project at Notre Dame.
 
 - Import VirtualDJ databases and playlists, or Rekordbox XML.
 - Browse songs by BPM, key, artist, and genre.
-- Generate a set by song count or duration.
-- Pin songs, keep transitions together, and set artist spacing.
+- Arrange all selected songs without entering a count or duration target.
+- Pin songs and keep transitions together.
 - Preview local audio and edit the order manually.
 - Export text, M3U8, VirtualDJ lists, or a saved project.
 

@@ -45,14 +45,14 @@ with tempfile.TemporaryDirectory() as temporary:
     workspace = {
         'version': 2, 'name': 'Package check', 'draft': [],
         'selectedIds': ids, 'mustPlay': [], 'banned': [],
-        'brief': {'mode': 'tracks', 'target': 3, 'startTime': '21:00',
+        'brief': {'mode': 'minutes', 'target': 90, 'startTime': '21:00',
                   'transition': 'Blend', 'artistSpacing': 0,
                   'explicitPolicy': 'Any / unknown allowed',
                   'keyLock': True, 'allowSemitoneShift': False},
     }
     generated, = run_service(database, [
         {'id': 2, 'method': 'generate',
-         'args': {'workspace': workspace, 'poolIds': ids}},
+         'args': {'workspace': workspace, 'poolIds': ids, 'arrangeAll': True}},
     ])
     if generated['status'] != 'ok' or set(generated['order']) != set(ids):
         raise RuntimeError(f'The packaged planner failed: {generated}')
