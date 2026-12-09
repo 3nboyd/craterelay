@@ -57,7 +57,9 @@ npm run desktop
 
 ## Tests
 
-Run `npm test`, or use the VS Code task **Video: run backend unit tests**. The Python tests are in [python/backend/tests](python/backend/tests). Run `npm run test:audio` for the audio tests.
+In VS Code, open **Testing** (the beaker icon). Expand a test file and class, then click the play button beside a test or group. The groups cover scoring, the planner, the catalog, and the app service.
+
+The Python tests are in [python/backend/tests](python/backend/tests). You can also run `npm test`, or `npm run test:audio` for the audio tests.
 
 ![Library selection and pinned opener](docs/screenshots/library-and-opener.png)
 
