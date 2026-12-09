@@ -4,6 +4,8 @@ A local DJ set planner. Import a music library, choose songs, and generate an or
 
 Built for my Data Structures final project at Notre Dame.
 
+[Download the desktop preview](https://github.com/3nboyd/craterelay/releases/tag/v0.2.0-class-preview) — Windows x64 installer and macOS Apple Silicon disk image. Python and Node.js are included in the packaged app; no separate installation is needed.
+
 ![Crate Relay set builder](docs/screenshots/set-builder.png)
 
 ## Features
@@ -71,7 +73,7 @@ Run checks with `npm test` and `npm run test:audio`. Run the small algorithm exa
 
 ## Desktop builds
 
-The [Desktop packages workflow](https://github.com/3nboyd/craterelay/actions/workflows/desktop.yml) builds macOS and Windows packages on their respective operating systems. Builds are unsigned. Windows desktop behavior still needs manual testing.
+The [Desktop packages workflow](https://github.com/3nboyd/craterelay/actions/workflows/desktop.yml) builds macOS and Windows packages on their respective operating systems. Both builds passed tests and a bundled-backend import/generation check. Windows desktop behavior still needs manual testing. Builds are unsigned and may trigger operating-system warnings about an unverified publisher.
 
 To build locally, run `npm run package:mac` on macOS or `npm run package:win` on Windows. Packaged builds include Python; users do not need to install it separately.
 
