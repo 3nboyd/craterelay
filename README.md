@@ -23,9 +23,8 @@ The app stores its catalog locally and does not modify your original library or 
 
 ## Versions
 
-- **[final-project](https://github.com/3nboyd/craterelay/tree/final-project)** — class version. A greedy planner using dictionaries, lists, sets, and weighted transitions.
-- **[full-software](https://github.com/3nboyd/craterelay/tree/full-software)** — development version with a heap and bounded backtracking.
-- **[main](https://github.com/3nboyd/craterelay/tree/main)** — original prototype.
+- **[final-project](https://github.com/3nboyd/craterelay/tree/final-project)** — Class version that I built, using a greedy planner utilizing dictionaries, sets, and weighted transitions.
+- **[full-software](https://github.com/3nboyd/craterelay/tree/full-software)** — Currently in development, being rebuilt with more features and utilizing a heap system.
 
 The class planner picks the cheapest valid next choice. It does not guarantee the best complete order and can get stuck with restrictive settings. Timing uses full song lengths, without mixing overlap.
 

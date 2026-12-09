@@ -4,9 +4,8 @@ Both versions live in https://github.com/3nboyd/craterelay.
 
 | Branch | Purpose |
 | --- | --- |
-| `main` | Earlier prototype, preserved for reference. |
-| `full-software` | Preserved desktop app with the custom min-heap, full scoring helpers, constraints and bounded backtracking. Continue future software development here. |
-| `final-project` | Simpler greedy planner for the Data Structures video, using lists, dictionaries and sets. |
+| `final-project` | Class version that I built, using a greedy planner utilizing dictionaries, sets, and weighted transitions. |
+| `full-software` | Currently in development, being rebuilt with more features and utilizing a heap system. |
 
 The original full desktop source was preserved in commit `291be4716af8da217dce6e7a6db4411a00159de5` before the class simplification. The class algorithm is in `python/planner.py`: one function with a linear scan for the cheapest valid next block. Its helpers check eligibility and music costs; there is no heap or backtracking. The class version can miss feasible sets that the fuller version finds.
 
