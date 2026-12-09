@@ -14,11 +14,7 @@
     "package:mac": "npm run build && npm run bundle:python && electron-builder --mac dmg",
     "package:win": "npm run build && npm run bundle:python && electron-builder --win nsis",
     "preview": "vite preview --host 127.0.0.1",
-    "test:desktop": "node scripts/verify-graph.cjs",
     "test:audio": "node --test desktop/audio.test.cjs",
-    "test:preview": "node scripts/verify-preview.cjs",
-    "test:graph": "node scripts/verify-graph.cjs",
-    "test:generation": "node scripts/verify-generation.cjs",
     "demo:planner": "node scripts/python.cjs scripts/demo_planner.py"
   },
   "dependencies": {

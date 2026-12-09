@@ -55,6 +55,13 @@ npm run desktop
 
 </details>
 
+## Project files
+
+- `python/planner.py`, `scoring.py`, `rules.py`: the three algorithm files for the walkthrough.
+- `python/backend/`: parsing, database, app support, and the nine Python tests.
+- `ui/`: the interface. `desktop/`: the desktop app and audio support.
+- `scripts/`: build tools and video examples. `docs/`: algorithm notes and screenshots.
+
 ## Tests
 
 In VS Code, open **Testing** (the beaker icon). Expand a test file and class, then click the play button beside a test or group. There are nine tests: three each for planner.py, scoring.py, and rules.py.
