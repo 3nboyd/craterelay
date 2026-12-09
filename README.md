@@ -57,7 +57,7 @@ npm run desktop
 
 ## Tests
 
-In VS Code, open **Testing** (the beaker icon). Expand a test file and class, then click the play button beside a test or group. The groups cover scoring, the planner, the catalog, and the app service.
+In VS Code, open **Testing** (the beaker icon). Expand a test file and class, then click the play button beside a test or group. There are nine tests: three each for planner.py, scoring.py, and rules.py.
 
 The Python tests are in [python/backend/tests](python/backend/tests). You can also run `npm test`, or `npm run test:audio` for the audio tests.
 
