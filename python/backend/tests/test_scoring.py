@@ -16,6 +16,14 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual(cost, 0)
         self.assertEqual(relation, 'same key')
 
+        # changing only the genre should not change a transition's score.
+        first = song('a', 120)
+        second = song('b', 120)
+        options = {'transition': 'Blend', 'allowSemitoneShift': False}
+        before = transition_cost(first, second, 0, options)
+        second['genre'] = 'Rock'
+        self.assertEqual(transition_cost(first, second, 0, options), before)
+
     def test_related_keys_have_small_penalties(self):
         # g major to e minor shares all seven scale notes.
         relative_cost, _ = key_cost((7, 'major'), (4, 'minor'))

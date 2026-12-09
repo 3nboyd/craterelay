@@ -54,7 +54,7 @@ return the order
 these do not need a detailed walkthrough in the video:
 
 - `parsing.py` turns music-key labels into a consistent numeric format. the camelot table is just a lookup table.
-- `scoring.py` calculates a cost from bpm, key, genre, and allowed shifts. the weights are project choices, not universal rules about music.
+- `scoring.py` calculates a cost from bpm, key, and allowed shifts. the weights are project choices, not universal rules about music.
 - `rules.py` checks count/duration, used songs, fixed positions, timed anchors, artist spacing and locked blocks. it also reserves enough room for required songs. it does not search other orders.
 - `planning_service.py` connects the app to this function and independently validates a successful result.
 

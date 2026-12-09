@@ -46,7 +46,6 @@ export type TransitionInfo = {
   keyRelation: string;
   tempoCost: number;
   keyCost: number;
-  genreCost: number;
   trackId: string;
   startSeconds: number;
 };

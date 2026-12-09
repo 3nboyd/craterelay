@@ -266,7 +266,7 @@ class Catalog:
             if 'transitionInfo' in entry:
                 edge=entry['transitionInfo']
                 if not isinstance(edge,dict) or edge.get('trackId')!=entry['trackId'] or not isinstance(edge.get('keyRelation'),str):raise ValueError('Invalid transition explanation.')
-                for key in ['cost','tempoCost','keyCost','genreCost','startSeconds']:
+                for key in ['cost','tempoCost','keyCost','startSeconds']:
                     if type(edge.get(key)) not in [int,float] or not math.isfinite(edge[key]) or edge[key]<0:raise ValueError('Invalid transition numbers.')
                 value=edge.get('bpmChangePercent')
                 if value is not None and (type(value) not in [int,float] or not math.isfinite(value) or value<0):raise ValueError('Invalid BPM gap.')

@@ -59,12 +59,6 @@ def transition_cost(left, right, left_shift, options):
         # the opener has nothing before it, so there is no transition to score.
         tempo_cost = 0.0
 
-    genre_cost = 0.0
-    if left is not None and left.get('genre') and right.get('genre'):
-        # casefold compares text without treating capitalization as a difference.
-        if left['genre'].casefold() != right['genre'].casefold():
-            genre_cost = 1.0
-
     # cuts have less melodic overlap, so key gets less weight here.
     key_weight = 1.0
     if options['transition'] in ('Cut', 'Echo out', 'Unconstrained'):
@@ -95,7 +89,7 @@ def transition_cost(left, right, left_shift, options):
         # a shift has a small penalty so we do not suggest one for no benefit.
         # these are controller suggestions; this code does not change the audio.
         shift_cost = abs(shift) * 0.5
-        cost = tempo_cost + harmonic_cost * key_weight + genre_cost + shift_cost
+        cost = tempo_cost + harmonic_cost * key_weight + shift_cost
         edge = {
             'cost': round(cost, 4),
             'semitones': shift,
@@ -105,7 +99,6 @@ def transition_cost(left, right, left_shift, options):
             'keyRelation': relation,
             'tempoCost': tempo_cost,
             'keyCost': harmonic_cost * key_weight,
-            'genreCost': genre_cost,
         }
 
         # keep the first option on a tie. since 0 is checked first, we prefer
