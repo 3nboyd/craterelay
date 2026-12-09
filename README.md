@@ -1,34 +1,28 @@
 # Crate Relay
 
-A local DJ set planner. Import a music library, choose songs, and generate an order based on tempo and musical key.
+A local DJ set planner built for my Data Structures final project at Notre Dame.
 
-Built for my Data Structures final project at Notre Dame.
+## Open the app
 
-[Download the desktop preview](https://github.com/3nboyd/craterelay/releases/tag/v0.2.0-class-preview) — Windows x64 installer and macOS Apple Silicon disk image. Python and Node.js are included in the packaged app; no separate installation is needed.
+[Download the desktop preview](https://github.com/3nboyd/craterelay/releases/tag/v0.2.0-class-preview).
+
+- **Mac (Apple Silicon):** open the `.dmg`, drag Crate Relay into Applications, then open it from Applications or Spotlight.
+- **Windows (x64):** run the `.exe` installer, then open Crate Relay from the Start menu.
+- No terminal, Python, or Node.js installation is needed for the packaged app.
+
+The downloads are unsigned v0.2.0 previews and still have the earlier settings bar. This branch contains the latest simplified interface.
+
+Import your DJ library, select songs, and click Generate to arrange them by tempo and key. The class planner uses greedy selection and does not guarantee the best complete order.
 
 ![Crate Relay set builder](docs/screenshots/set-builder.png)
-
-## Features
-
-- Import VirtualDJ databases and playlists, or Rekordbox XML.
-- Browse songs by BPM, key, artist, and genre.
-- Arrange all selected songs without entering a count or duration target.
-- Pin songs and keep transitions together.
-- Preview local audio and edit the order manually.
-- Export text, M3U8, VirtualDJ lists, or a saved project.
-
-The app stores its catalog locally and does not modify your original library or audio files.
-
-![Library selection and pinned opener](docs/screenshots/library-and-opener.png)
 
 ## Versions
 
 - **[final-project](https://github.com/3nboyd/craterelay/tree/final-project)** — Class version that I built, using a greedy planner utilizing dictionaries, sets, and weighted transitions.
 - **[full-software](https://github.com/3nboyd/craterelay/tree/full-software)** — Currently in development, being rebuilt with more features and utilizing a heap system.
 
-The class planner picks the cheapest valid next choice. It does not guarantee the best complete order and can get stuck with restrictive settings. Timing uses full song lengths, without mixing overlap.
-
-## Run from source
+<details>
+<summary>Run the latest source</summary>
 
 Requires Node.js 24 and Python 3.13.
 
@@ -37,7 +31,7 @@ git clone --branch final-project https://github.com/3nboyd/craterelay.git
 cd craterelay
 ```
 
-macOS:
+Mac:
 
 ```sh
 python3 -m venv .venv
@@ -59,23 +53,12 @@ npm run build
 npm run desktop
 ```
 
-## Code
+</details>
 
-The interface uses React, TypeScript, and Electron. The backend uses Python and SQLite.
+## Tests
 
-- [planner.py](python/planner.py) — greedy selection and current state.
-- [rules.py](python/rules.py) — constraints and stopping conditions.
-- [scoring.py](python/scoring.py) — tempo and key costs.
-- [backend/](python/backend) — imports, storage, exports, and app services.
+Run `npm test`, or use the VS Code task **Video: run backend unit tests**. The Python tests are in [python/backend/tests](python/backend/tests). Run `npm run test:audio` for the audio tests.
 
-Run checks with `npm test` and `npm run test:audio`. Run the small algorithm example with `npm run demo:planner`.
+![Library selection and pinned opener](docs/screenshots/library-and-opener.png)
 
-## Desktop builds
-
-The [Desktop packages workflow](https://github.com/3nboyd/craterelay/actions/workflows/desktop.yml) builds macOS and Windows packages on their respective operating systems. Both builds passed tests and a bundled-backend import/generation check. Windows desktop behavior still needs manual testing. Builds are unsigned and may trigger operating-system warnings about an unverified publisher.
-
-To build locally, run `npm run package:mac` on macOS or `npm run package:win` on Windows. Packaged builds include Python; users do not need to install it separately.
-
-## License
-
-[MIT](LICENSE)
+[MIT license](LICENSE)
