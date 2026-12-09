@@ -1,81 +1,80 @@
-# Crate Relay — Data Structures final project
+# Crate Relay
 
-This is the **final-project** branch: the simpler version for the class video. The fuller desktop app and its heap/backtracking planner are preserved on [full-software](https://github.com/3nboyd/craterelay/tree/full-software). The earlier `main` branch is unchanged.
+A local DJ set planner. Import a music library, choose songs, and generate an order based on tempo and musical key.
 
-## The algorithm to present
+Built for my Data Structures final project at Notre Dame.
 
-Start with [python/planner.py](python/planner.py). It has one function, `generate_plan`, and uses:
+![Crate Relay set builder](docs/screenshots/set-builder.png)
 
-- a **list** to keep the songs in playback order;
-- a **dictionary** to find each song by its id;
-- a **set** to track songs already used;
-- a **greedy walk through an implicit weighted graph**: scan valid next choices, pick the cheapest, and repeat.
+## Features
 
-There is no heap, recursion, backtracking, copied search tree, branch limit or deadline tuning in this version. A choice is final. The result can be worse than the fuller planner, and the simple walk can get stuck even when another order would work. It reports that honestly and keeps the existing draft.
+- Import VirtualDJ databases and playlists, or Rekordbox XML.
+- Browse songs by BPM, key, artist, and genre.
+- Generate a set by song count or duration.
+- Pin songs, keep transitions together, and set artist spacing.
+- Preview local audio and edit the order manually.
+- Export text, M3U8, VirtualDJ lists, or a saved project.
 
-The three files to present are together at the top of the Python folder:
+The app stores its catalog locally and does not modify your original library or audio files.
 
-```text
-python/
-  planner.py       # main algorithm, about 99 lines including comments
-  scoring.py       # music transition costs
-  rules.py         # valid choices and stopping conditions
-  backend/         # parsing, catalog, services, requirements and tests
+![Library selection and pinned opener](docs/screenshots/library-and-opener.png)
+
+## Versions
+
+- **[final-project](https://github.com/3nboyd/craterelay/tree/final-project)** — class version. A greedy planner using dictionaries, lists, sets, and weighted transitions.
+- **[full-software](https://github.com/3nboyd/craterelay/tree/full-software)** — development version with a heap and bounded backtracking.
+- **[main](https://github.com/3nboyd/craterelay/tree/main)** — original prototype.
+
+The class planner picks the cheapest valid next choice. It does not guarantee the best complete order and can get stuck with restrictive settings. Timing uses full song lengths, without mixing overlap.
+
+## Run from source
+
+Requires Node.js 24 and Python 3.13.
+
+```sh
+git clone --branch final-project https://github.com/3nboyd/craterelay.git
+cd craterelay
 ```
 
-Supporting files handle details outside the main class algorithm:
-
-| File | Job |
-| --- | --- |
-| `backend/parsing.py` | Key labels, including the Camelot lookup table. |
-| `scoring.py` | BPM/key/genre transition costs and controller-shift suggestions. |
-| `rules.py` | Check positions, anchors, locked blocks, must-play room and artist spacing. |
-| `backend/planning_service.py` | Translate app settings and independently validate the result. |
-
-See [the short video walkthrough](docs/ALGORITHM_GUIDE.md), [interface details](docs/ENGINE_CONTRACT.md), and [how to switch versions](docs/VERSIONS.md).
-
-## The app
-
-Crate Relay is a local Electron/React app with a Python backend and SQLite catalog. It imports VirtualDJ XML with optional MyLists, plus fixture-tested Rekordbox XML. It supports browsing/search, manual set editing, local audio previews, anchors/locks, count or duration targets, and new-file playlist/text/project exports. It does not change the original DJ library or audio tags.
-
-The supporting rule checks still reject invalid candidates; the simpler planner does not guarantee that it will find a way to satisfy all of them. For a straightforward demo, choose a small pool, plan by track count, set artist spacing to 0, and optionally pin an opener.
-
-## Run locally
-
-Use Node 24 and Python 3.13:
+macOS:
 
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r python/backend/requirements.txt
+```
+
+Windows (PowerShell):
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r python/backend/requirements.txt
+```
+
+Then, on either platform:
+
+```sh
 npm ci
 npm run build
 npm run desktop
 ```
 
-On Windows, use `python -m venv .venv` and `.venv\Scripts\python` instead. Windows configuration exists, but Windows execution and installers have not been verified.
+## Code
 
-```sh
-npm test
-node scripts/python.cjs scripts/demo_planner.py
-npm run test:audio
-```
+The interface uses React, TypeScript, and Electron. The backend uses Python and SQLite.
 
-The three-song demo prints `a -> b -> c`, cost `3.3237`, and `Optimal? False`.
+- [planner.py](python/planner.py) — greedy selection and current state.
+- [rules.py](python/rules.py) — constraints and stopping conditions.
+- [scoring.py](python/scoring.py) — tempo and key costs.
+- [backend/](python/backend) — imports, storage, exports, and app services.
 
-To rebuild the unsigned Apple Silicon Mac app:
+Run checks with `npm test` and `npm run test:audio`. Run the small algorithm example with `npm run demo:planner`.
 
-```sh
-npm run build
-npm run bundle:python
-npx electron-builder --mac --dir --publish never
-```
+## Desktop builds
 
-The app is created under `release/mac-arm64/Crate Relay.app`. Intel Mac support and signed/notarized distribution are unverified.
+The [Desktop packages workflow](https://github.com/3nboyd/craterelay/actions/workflows/desktop.yml) builds macOS and Windows packages on their respective operating systems. Builds are unsigned. Windows desktop behavior still needs manual testing.
 
-## Saved versions and local data
+To build locally, run `npm run package:mac` on macOS or `npm run package:win` on Windows. Packaged builds include Python; users do not need to install it separately.
 
-Both source versions are on GitHub. Switch with `git switch full-software` or `git switch final-project`, then rebuild. Generated apps do not automatically change when source branches change.
+## License
 
-Private snapshots, music, personal databases, dependencies and generated builds are excluded from Git. The app keeps its own catalog in the user's application-data folder. Tests use temporary or separate copied catalogs.
-
-The project keeps the repository's existing [MIT license](LICENSE). Bundled fonts and libraries include their notices.
+[MIT](LICENSE)

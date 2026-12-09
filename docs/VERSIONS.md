@@ -4,7 +4,7 @@ Both versions live in https://github.com/3nboyd/craterelay.
 
 | Branch | Purpose |
 | --- | --- |
-| `main` | Earlier prototype, left unchanged by the December 6 version split. |
+| `main` | Earlier prototype, preserved for reference. |
 | `full-software` | Preserved desktop app with the custom min-heap, full scoring helpers, constraints and bounded backtracking. Continue future software development here. |
 | `final-project` | Simpler greedy planner for the Data Structures video, using lists, dictionaries and sets. |
 
