@@ -97,13 +97,33 @@ let app;
   await expect(
     page.getByRole("heading", { name: "Settings", exact: true }),
   ).toBeVisible();
+  await expect(page.locator(".settings-page select")).toHaveCount(0);
+  await page.getByRole("button", { name: "50%", exact: true }).click();
+  const balance = page.getByRole("slider", {
+    name: "Tempo versus harmony",
+    exact: true,
+  });
+  await balance.focus();
+  await balance.press("Home");
+  for (let i = 0; i < 15; i++) await balance.press("ArrowRight");
+  await expect(balance).toHaveValue("75");
+  await page.getByRole("button", { name: "Beginning", exact: true }).click();
   await page
-    .getByLabel("Usual song play length", { exact: true })
-    .selectOption("0.5");
-  await page.getByRole("button", { name: "Harmonic", exact: true }).click();
+    .getByRole("button", { name: "Middle of song", exact: true })
+    .click();
+  const exportChoices = page.getByRole("group", {
+    name: "Default export format",
+    exact: true,
+  });
+  await exportChoices
+    .getByRole("button", { name: "Project", exact: true })
+    .click();
   await expect(
-    page.getByRole("slider", { name: "Harmonic compatibility", exact: true }),
-  ).toHaveValue("3");
+    exportChoices.getByRole("button", { name: "Project", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await exportChoices
+    .getByRole("button", { name: "Text list", exact: true })
+    .click();
   const message = page.getByRole("button", {
     name: "Dismiss message",
     exact: true,
@@ -112,19 +132,41 @@ let app;
   await page.screenshot({
     path: path.join(base, "settings.png"),
     fullPage: true,
+    animations: "disabled",
   });
   await page.getByRole("button", { name: "Back to set", exact: true }).click();
   await expect(page.getByText("Saved locally", { exact: true })).toBeVisible();
   await expect(page.locator(".set-summary")).toContainText("16:00");
   await expect(page.locator(".set-summary")).toContainText("32:00");
-  const peakTitle = await page.locator(".graph-name strong").nth(1).innerText();
   await page
-    .getByRole("button", { name: `Mark peak ${peakTitle}`, exact: true })
+    .getByRole("button", { name: "Deselect shown", exact: true })
     .click();
-  await expect(page.locator(".graph-card.peak-card")).toHaveCount(1);
-  await expect(page.locator(".peak-track.enabled")).toHaveCSS("color", "rgb(48, 36, 21)");
   await page
-    .getByRole("button", { name: `Edit anchor for ${peakTitle}`, exact: true })
+    .getByRole("checkbox", { name: "Select Night Signal", exact: true })
+    .check();
+  await page
+    .getByRole("checkbox", { name: "Select High Tide", exact: true })
+    .check();
+  await page
+    .getByRole("button", { name: "Place selected in end", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Deselect shown", exact: true })
+    .click();
+  const sectionTitle = await page
+    .locator(".graph-name strong")
+    .nth(1)
+    .innerText();
+  const sectionControl = page.getByRole("group", {
+    name: `Section for ${sectionTitle}`,
+    exact: true,
+  });
+  await sectionControl
+    .getByRole("button", { name: "End", exact: true })
+    .click();
+  await expect(page.locator('.graph-card[data-section="end"]')).toHaveCount(3);
+  await page
+    .getByRole("button", { name: `Pin ${sectionTitle}`, exact: true })
     .click();
   await page.getByLabel("Anchor type", { exact: true }).selectOption("elapsed");
   await page.getByLabel("Anchor value", { exact: true }).fill("02:00");
@@ -135,8 +177,10 @@ let app;
   await pairButton.click();
   await page.getByRole("button", { name: "Generate", exact: true }).click();
   await expect(page.getByText("Saved locally", { exact: true })).toBeVisible();
-  await expect(page.locator(".graph-card.peak-card")).toHaveCount(1);
-  await expect(page.locator(".graph-name strong").nth(1)).toHaveText(peakTitle);
+  await expect(page.locator('.graph-card[data-section="end"]')).toHaveCount(3);
+  await expect(page.locator(".graph-name strong").nth(1)).toHaveText(
+    sectionTitle,
+  );
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.locator(".graph-card")).toHaveCount(8);
   await page
@@ -174,10 +218,17 @@ let app;
   await page.locator(".graph-scroll").evaluate((el) => {
     el.scrollLeft = 0;
   });
-  await page.screenshot({ path: path.join(base, "set-builder.png") });
+  await page.screenshot({
+    path: path.join(base, "set-builder.png"),
+    animations: "disabled",
+  });
   await page.getByText("Why this order", { exact: true }).click();
-  await expect(page.locator(".plan-details")).toContainText("Weighted costs: tempo");
-  await expect(page.locator(".plan-details")).toContainText("not a proven global optimum");
+  await expect(page.locator(".plan-details")).toContainText(
+    "Weighted costs: tempo",
+  );
+  await expect(page.locator(".plan-details")).toContainText(
+    "not a proven global optimum",
+  );
   await page.getByText("Why this order", { exact: true }).click();
   await app.evaluate(({ dialog }, base) => {
     dialog.showSaveDialog = async (_window, options) => ({
@@ -218,7 +269,7 @@ let app;
       const project = JSON.parse(content);
       if (
         project.draft.length !== 8 ||
-        !project.draft[1].peak ||
+        project.draft[1].section !== "end" ||
         project.brief.playFraction !== 0.5
       )
         throw new Error("Project export mismatch");
@@ -233,19 +284,22 @@ let app;
       page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
     )
     .toBe(true);
-  await page.screenshot({ path: path.join(base, "compact.png") });
+  await page.screenshot({
+    path: path.join(base, "compact.png"),
+    animations: "disabled",
+  });
   await app.close();
   page = await launch();
   await expect(page.locator(".graph-card")).toHaveCount(8);
   await expect(page.locator(".graph-name strong").first()).toHaveText(
     titles[0],
   );
-  await expect(page.locator(".graph-card.peak-card")).toHaveCount(1);
+  await expect(page.locator('.graph-card[data-section="end"]')).toHaveCount(3);
   const reopened = await page.evaluate(() => window.crate.load());
   if (
     reopened.preferences.playFraction !== 0.5 ||
     reopened.workspace.brief.playFraction !== 0.5 ||
-    reopened.workspace.brief.scoring.keyWeight !== 3
+    reopened.workspace.brief.scoring.keyWeight !== 1.5
   )
     throw new Error("Preferences did not persist");
   if ((await fs.readFile(source, "utf8")) !== xml)
@@ -290,12 +344,12 @@ let app;
           "fixed opener",
           "settings",
           "text, M3U8, VirtualDJ and project export",
-          "timed peak anchor",
+          "timed anchor overrides flexible section",
           "manual reorder and undo",
           "minimum window width",
           "restart persistence",
           "source immutability",
-          "peak position survives regeneration",
+          "bulk and individual section preferences persist",
           "locked opener and pair",
           "undo",
           "failed generation preserves draft",

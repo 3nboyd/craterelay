@@ -10,7 +10,7 @@ from craterelay.catalog import Catalog,write_new_file
 
 XML='''<VirtualDJ_Database Version="2026"><Song FilePath="D:/USB/A &amp; B.mp3"><Tags Title="A &amp; B" Author="Artist"/><Infos SongLength="120"/><Scan Bpm="0.5" Key="Am"/><Poi Pos="1.5" Type="cue" Num="1" Name="Intro"/><Poi Type="automix" Pos="0"/></Song><Song FilePath="D:/USB/Unknown.mp3"><Tags Title="Unknown"/></Song></VirtualDJ_Database>'''
 
-def workspace(ids):return {'version':2,'name':'A set','draft':[{'trackId':ids[0],'locked':False,'transitionLocked':False,'anchor':{'kind':'elapsed','value':'00:30'}}],'selectedIds':ids,'mustPlay':[],'banned':[],'brief':{'mode':'minutes','target':90,'startTime':'21:00','transition':'Blend','artistSpacing':20,'explicitPolicy':'Any / unknown allowed','keyLock':True,'allowSemitoneShift':False,'playFraction':1.0,'scoring':{'tempoWeight':1.0,'keyWeight':1.0,'genreWeight':1.0}}}
+def workspace(ids):return {'version':2,'name':'A set','draft':[{'trackId':ids[0],'locked':False,'transitionLocked':False,'anchor':{'kind':'elapsed','value':'00:30'}}],'selectedIds':ids,'mustPlay':[],'banned':[],'brief':{'mode':'minutes','target':90,'startTime':'21:00','transition':'Blend','artistSpacing':20,'explicitPolicy':'Any / unknown allowed','keyLock':True,'allowSemitoneShift':False,'playFraction':1.0,'scoring':{'tempoWeight':1.0,'keyWeight':1.0}}}
 
 
 class CatalogTests(unittest.TestCase):
@@ -62,7 +62,7 @@ class CatalogTests(unittest.TestCase):
   self.assertTrue(self.catalog.load()['workspace']['brief']['allowSemitoneShift'])
   self.assertEqual(self.catalog.export_content(w,'txt'),'A set\n\n1. Artist — A & B\n')
  def test_app_preferences_roundtrip(self):
-  preferences={'showArtwork':False,'previewStart':'beginning','defaultExport':'m3u8','playFraction':0.5,'scoring':{'tempoWeight':2,'keyWeight':0,'genreWeight':1}}
+  preferences={'showArtwork':False,'previewStart':'beginning','defaultExport':'m3u8','playFraction':0.5,'scoring':{'tempoWeight':2,'keyWeight':0}}
   self.catalog.save_preferences(preferences);self.assertEqual(self.catalog.load()['preferences'],preferences)
   with self.assertRaises(ValueError):self.catalog.save_preferences({'showArtwork':'yes'})
 
@@ -74,12 +74,33 @@ class CatalogTests(unittest.TestCase):
    old['brief'].pop('playFraction');old['brief'].pop('scoring')
    migrated=migrate_workspace(old)
    self.assertEqual(migrated['brief']['playFraction'],1)
-   self.assertEqual(migrated['brief']['scoring'],{'tempoWeight':1,'keyWeight':1,'genreWeight':1})
+   self.assertEqual(migrated['brief']['scoring'],{'tempoWeight':1,'keyWeight':1})
    self.assertNotIn('playFraction',old['brief'])
   for version in [1,2]:
    old=workspace(ids);old['version']=version;old['brief']['playFraction']=0.5
-   old['brief']['scoring']={'tempoWeight':2,'keyWeight':0,'genreWeight':1}
+   old['brief']['scoring']={'tempoWeight':2,'keyWeight':0}
    self.assertEqual(migrate_workspace(old)['brief'],old['brief'])
+
+ def test_legacy_genre_and_peak_migrate_without_losing_manual_work(self):
+  from craterelay.projects import migrate_workspace
+  data=self.load();ids=[t['id'] for t in data['tracks']]
+  old=workspace(ids);old['draft'][0]['peak']=True
+  old['brief']['scoring']['genreWeight']=3
+  old['draft'][0]['transitionInfo']={'genreCost':1}
+  old['plan']={'algorithm':'legacy'}
+  migrated=migrate_workspace(old)
+  self.assertEqual(migrated['brief']['scoring'],{'tempoWeight':1,'keyWeight':1})
+  self.assertEqual(migrated['mustPlay'],[ids[0]])
+  self.assertEqual(migrated['draft'][0]['anchor'],old['draft'][0]['anchor'])
+  self.assertNotIn('peak',migrated['draft'][0])
+  self.assertNotIn('transitionInfo',migrated['draft'][0])
+  self.assertNotIn('plan',migrated)
+  old['draft'][0].pop('anchor')
+  self.assertIn(ids[0],migrate_workspace(old)['mustPlay'])
+  self.assertNotIn('anchor',migrate_workspace(old)['draft'][0])
+  prefs={'showArtwork':True,'previewStart':'middle','defaultExport':'txt',
+         'scoring':{'tempoWeight':2,'keyWeight':0,'genreWeight':99},'playFraction':.5}
+  self.assertEqual(self.catalog.save_preferences(prefs)['scoring'],{'tempoWeight':2,'keyWeight':0})
 
 
 if __name__=='__main__':unittest.main()

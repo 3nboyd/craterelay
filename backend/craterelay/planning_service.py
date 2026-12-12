@@ -56,7 +56,7 @@ def make_request(catalog, workspace, pool_ids):
             current_chain = []
         elif index == len(draft) - 1:
             raise ValueError('The last track cannot lock a transition to a missing next track.')
-        if entry.get('peak'):
+        if entry.get('section'):
             required.add(track_id)
         if entry['locked']:
             fix(index, track_id)
@@ -114,7 +114,7 @@ def make_request(catalog, workspace, pool_ids):
         tracks.append({'id': track_id, 'title': track['title'], 'artist': track['artist'],
                        'artists': artists, 'duration': float(track['duration']) * play_fraction,
                        'fullDuration': float(track['duration']),
-                       'bpm': bpm, 'key': track.get('key', ''), 'genre': track.get('genre', '')})
+                       'bpm': bpm, 'key': track.get('key', '')})
     available = {track['id'] for track in tracks}
     if mode == 'all':
         target_count = len(available)
@@ -156,7 +156,8 @@ def make_request(catalog, workspace, pool_ids):
                        'artistSpacingSeconds': brief['artistSpacing'] * 60,
                        'allowSemitoneShift': brief['allowSemitoneShift'],
                        'transition': brief['transition'], 'scoring': brief.get('scoring',{}),
-                       'playFraction': play_fraction}, skipped
+                       'playFraction': play_fraction,
+                       'sections': {e['trackId']:e['section'] for e in draft if e.get('section')}}, skipped
 
 
 def generate_for_workspace(catalog, workspace, pool_ids):
@@ -167,6 +168,8 @@ def generate_for_workspace(catalog, workspace, pool_ids):
     result['notes'].append(f"Timing estimates {request['playFraction']:.0%} of each song; live mixes, cue points and overlap will vary.")
     if request['mode'] == 'minutes':
         result['notes'].append(f"Duration tolerance: ±{request['durationTolerance']:g} seconds.")
+    if request['sections']:
+        result['notes'].append('Start/middle/end are soft preferences for thirds of the set; exact anchors and locks take priority.')
     if request['timeAnchors']:
         result['notes'].append('Elapsed anchors: ±1 second. Clock/progress anchors: ±30 seconds.')
     if not workspace['brief']['keyLock']:
@@ -186,7 +189,7 @@ def generate_for_workspace(catalog, workspace, pool_ids):
         previous = old.get(track_id, {})
         entry = {'trackId': track_id, 'locked': previous.get('locked', False),
                  'transitionLocked': previous.get('transitionLocked', False),
-                 **({'peak': previous['peak']} if 'peak' in previous else {}),
+                 **({'section': previous['section']} if 'section' in previous else {}),
                  'semitones': step['semitones'], 'performanceKey': step['performanceKey'],
                  'transitionInfo': step}
         if previous.get('anchor'):

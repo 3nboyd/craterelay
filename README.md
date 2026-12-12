@@ -10,15 +10,15 @@ No account, uploads, subscriptions, or cloud service. Your music and DJ database
 
 1. Import a VirtualDJ browser CSV, VirtualDJ database XML, or Rekordbox XML.
 2. Select a crate or pick tracks. **All selected tracks** arranges the whole pool; exact track count and estimated minutes are optional.
-3. Pin an opener, place a timed anchor, mark a peak, or lock a position or adjacent pair.
+3. Pin an opener, place a timed anchor, group songs toward the start/middle/end, or lock a position or adjacent pair.
 4. Generate, inspect the transition costs, and adjust the order. Undo restores the previous draft.
 5. Export a new numbered text list, M3U8 playlist, VirtualDJ list, or project JSON.
 
-**Settings** lets you balance tempo, key and genre costs, with Balanced, Harmonic, Tempo first and Open format presets. Choose how much of each song you usually play: quick mixes (25%), 50%, 75%, or full songs. The set shows both estimated playing time and the sum of full song durations.
+**Settings** has one Tempo ↔ Harmony slider: move left to favor similar tempos or right to favor compatible keys. Genre never affects the order. Choose how much of each song you usually play: quick mixes (25%), 50%, 75%, or full songs. The set shows both estimated playing time and the sum of full song durations.
 
-A peak is a moment you choose and pin. The app does not estimate energy from BPM or analyze song energy. Timing uses your chosen song fraction, so it is a planning estimate rather than a rendered mix with measured overlaps.
+Assign one or several songs to Start, Middle or End to prefer the first, middle or final third of the set. These are flexible preferences; exact pins and locks take priority. The app does not estimate energy from BPM or analyze song energy. Timing uses your chosen song fraction, so it is a planning estimate rather than a rendered mix with measured overlaps.
 
-![Transition priorities and mixing pace](docs/screenshots/settings.png)
+![Tempo–harmony balance and one-click mixing pace](docs/screenshots/settings.png)
 
 ## Import your library
 

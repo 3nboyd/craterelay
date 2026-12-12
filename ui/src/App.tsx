@@ -347,6 +347,34 @@ export function App() {
       `Added ${newIds.length} ${newIds.length === 1 ? "track" : "tracks"} in library order.`,
     );
   }
+  function placeSelected(section: NonNullable<Entry["section"]>) {
+    const ids = workspace.selectedIds.filter(
+      (id) => byId.has(id) && !banned.has(id),
+    );
+    if (!ids.length) {
+      notify("Select tracks that are not excluded first.");
+      return;
+    }
+    const placed = new Set(ids);
+    patch({
+      draft: [
+        ...workspace.draft.map((entry) =>
+          placed.has(entry.trackId) ? { ...entry, section } : entry,
+        ),
+        ...ids
+          .filter((id) => !draftIds.has(id))
+          .map((trackId) => ({
+            trackId,
+            locked: false,
+            transitionLocked: false,
+            section,
+          })),
+      ],
+    });
+    notify(
+      `${ids.length} ${ids.length === 1 ? "track" : "tracks"} aimed at the ${section}. Pinned positions and locks take priority.`,
+    );
+  }
   function move(from: number, to: number) {
     if (to < 0 || to >= workspace.draft.length) return;
     const next = [...workspace.draft];
@@ -872,6 +900,25 @@ export function App() {
                     <option value="missing">Missing BPM / key</option>
                   </select>
                 </div>
+                {selected.size > 0 && (
+                  <div
+                    className="bulk-sections"
+                    role="group"
+                    aria-label="Place selected tracks"
+                  >
+                    <span>Place {selected.size} selected</span>
+                    {(["start", "middle", "end"] as const).map((section) => (
+                      <button
+                        key={section}
+                        type="button"
+                        aria-label={`Place selected in ${section}`}
+                        onClick={() => placeSelected(section)}
+                      >
+                        {section[0].toUpperCase() + section.slice(1)}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="track-table-head">
                   <span />
                   <span />
@@ -1064,7 +1111,10 @@ export function App() {
                         <li key={entry.trackId}>
                           <strong>{byId.get(entry.trackId)?.title}</strong>
                           {index === 0 ? (
-                            <span>Opener</span>
+                            <span>
+                              Opener · cost{" "}
+                              {entry.transitionInfo?.cost.toFixed(2)}
+                            </span>
                           ) : (
                             <span>
                               {entry.transitionInfo?.keyRelation} ·{" "}
@@ -1074,16 +1124,16 @@ export function App() {
                               · cost {entry.transitionInfo?.cost.toFixed(2)}
                             </span>
                           )}
-                          {index > 0 && entry.transitionInfo && (
+                          {entry.transitionInfo && (
                             <span>
                               Weighted costs: tempo{" "}
                               {entry.transitionInfo.tempoCost.toFixed(2)}
                               {" · "}key{" "}
                               {entry.transitionInfo.keyCost.toFixed(2)}
-                              {" · "}genre{" "}
-                              {entry.transitionInfo.genreCost.toFixed(2)}
+                              {Boolean(entry.transitionInfo.sectionCost) &&
+                                ` · section ${entry.transitionInfo.sectionCost!.toFixed(2)}`}
                               {Boolean(entry.semitones) &&
-                                ` · key shift ${(Math.abs(entry.semitones!) * 0.5).toFixed(2)}`}
+                                ` · key shift ${(entry.transitionInfo.shiftCost ?? Math.abs(entry.semitones!) * 0.5).toFixed(2)}`}
                             </span>
                           )}
                           {Boolean(entry.semitones) && (
@@ -1143,7 +1193,7 @@ export function App() {
               ? "DEMO DATA · NO AUDIO"
               : `${library.report?.format === "VirtualDJ_Database" ? "VIRTUALDJ" : library.report?.format === "DJ_PLAYLISTS" ? "REKORDBOX" : library.report ? "CSV LIBRARY" : "NO LIBRARY"} · SOURCES READ ONLY`}
           </span>
-          <span>CRATE RELAY / 0.3</span>
+          <span>CRATE RELAY / 0.3.1</span>
         </div>
       </main>
       {toast && (
@@ -1332,7 +1382,7 @@ export function App() {
                 <p>
                   Import a VirtualDJ browser CSV, VirtualDJ database.xml with
                   optional MyLists, or a Rekordbox XML export. Include BPM, key
-                  and file paths in CSV exports.
+                  duration and file paths in CSV exports.
                 </p>
               </li>
               <li>
@@ -1346,9 +1396,10 @@ export function App() {
                 <strong>Build your set.</strong>
                 <p>
                   Add tracks, drag to reorder, or use Alt + left/right arrow
-                  keys. Pin a track to keep its slot, mark a peak moment, or
-                  lock a pair to keep two tracks together. Click a pinned label
-                  to edit its time.
+                  keys. Choose Start, Middle or End on a song, or place the
+                  selected group from the library. These are loose section
+                  preferences; pins and locks take priority. Click a pinned
+                  label to edit its time.
                 </p>
               </li>
               <li>
@@ -1356,8 +1407,8 @@ export function App() {
                 <p>
                   Arrange all selected tracks without a time target, or choose a
                   track count or estimated minutes. Settings lets you balance
-                  tempo, key and genre costs and choose how much of each song
-                  you normally play. Generate keeps your anchors and locks; Undo
+                  tempo and harmony and choose how much of each song you
+                  normally play. Generate keeps your anchors and locks; Undo
                   restores your previous set.
                 </p>
               </li>

@@ -8,7 +8,7 @@ import {
   Clock3,
 } from "lucide-react";
 import type { Preferences, Report } from "./types";
-import { defaultScoring } from "./types";
+import { SegmentedControl } from "./SegmentedControl";
 export function SettingsPage({
   preferences,
   onChange,
@@ -22,6 +22,12 @@ export function SettingsPage({
   report: Report | null;
   onImport: () => void;
 }) {
+  const weightSum =
+    preferences.scoring.tempoWeight + preferences.scoring.keyWeight;
+  const harmony =
+    weightSum > 0
+      ? Math.round((preferences.scoring.keyWeight / weightSum) * 100)
+      : 50;
   return (
     <section className="settings-page">
       <button className="button" onClick={onBack}>
@@ -34,83 +40,59 @@ export function SettingsPage({
           <SlidersHorizontal size={20} /> Transition priorities
         </h2>
         <p>
-          Choose what makes a good transition for you. Zero ignores a cost;
-          higher values give it more influence.
+          Favor smooth tempo changes, harmonic matches, or a balance of both.
         </p>
-        <div className="priority-presets" aria-label="Transition presets">
-          {[
-            { name: "Balanced", scoring: defaultScoring },
-            {
-              name: "Harmonic",
-              scoring: { tempoWeight: 1, keyWeight: 3, genreWeight: 0.5 },
-            },
-            {
-              name: "Tempo first",
-              scoring: { tempoWeight: 3, keyWeight: 1, genreWeight: 0.5 },
-            },
-            {
-              name: "Open format",
-              scoring: { tempoWeight: 1, keyWeight: 0.5, genreWeight: 0 },
-            },
-          ].map(({ name, scoring }) => (
-            <button
-              className="button"
-              key={name}
-              onClick={() => onChange({ ...preferences, scoring })}
-            >
-              {name}
-            </button>
-          ))}
+        <div className="mix-balance">
+          <div>
+            <span>Tempo</span>
+            <output>
+              {harmony === 50
+                ? "Balanced"
+                : harmony < 50
+                  ? `${100 - harmony}% tempo`
+                  : `${harmony}% harmony`}
+            </output>
+            <span>Harmony</span>
+          </div>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            step="5"
+            aria-label="Tempo versus harmony"
+            aria-valuetext={`${100 - harmony}% tempo, ${harmony}% harmony`}
+            value={harmony}
+            onChange={(event) => {
+              const t = Number(event.target.value) / 100;
+              onChange({
+                ...preferences,
+                scoring: {
+                  tempoWeight: Number((2 * (1 - t)).toFixed(2)),
+                  keyWeight: Number((2 * t).toFixed(2)),
+                },
+              });
+            }}
+          />
         </div>
-        {(
-          [
-            ["tempoWeight", "Tempo continuity"],
-            ["keyWeight", "Harmonic compatibility"],
-            ["genreWeight", "Genre continuity"],
-          ] as const
-        ).map(([key, label]) => (
-          <label className="priority-slider" key={key}>
-            <span>{label}</span>
-            <input
-              type="range"
-              min="0"
-              max="3"
-              step="0.25"
-              aria-label={label}
-              value={preferences.scoring[key]}
-              onChange={(e) =>
-                onChange({
-                  ...preferences,
-                  scoring: {
-                    ...preferences.scoring,
-                    [key]: Number(e.target.value),
-                  },
-                })
-              }
-            />
-            <output>{preferences.scoring[key].toFixed(2)}×</output>
-          </label>
-        ))}
       </div>
       <div className="settings-section">
         <h2>
           <Clock3 size={20} /> Your mixing pace
         </h2>
-        <label>
-          Usually play each song
-          <select
-            aria-label="Usual song play length"
-            value={preferences.playFraction}
-            onChange={(e) =>
-              onChange({ ...preferences, playFraction: Number(e.target.value) })
-            }
-          >
-            <option value="0.25">Quick mixes · 25%</option>
-            <option value="0.5">Half a song · 50%</option>
-            <option value="0.75">Most of a song · 75%</option>
-            <option value="1">Full songs · 100%</option>
-          </select>
-        </label>
+        <p className="setting-label">Usually play each song</p>
+        <SegmentedControl
+          label="Usual song play length"
+          value={String(preferences.playFraction)}
+          options={[
+            { value: "0.25", label: "Quick · 25%" },
+            { value: "0.5", label: "50%" },
+            { value: "0.75", label: "75%" },
+            { value: "1", label: "Full song" },
+          ]}
+          onChange={(value) =>
+            onChange({ ...preferences, playFraction: Number(value) })
+          }
+        />
         <p>
           Estimates and timed anchors use this share of each song. Actual timing
           depends on your cue points and transitions. Full song duration is
@@ -139,44 +121,38 @@ export function SettingsPage({
           <Headphones size={20} />
           Previews
         </h2>
-        <label>
-          Start playback
-          <select
-            value={preferences.previewStart}
-            onChange={(e) =>
-              onChange({
-                ...preferences,
-                previewStart: e.target.value as Preferences["previewStart"],
-              })
-            }
-          >
-            <option value="middle">Middle of the song</option>
-            <option value="beginning">Beginning of the song</option>
-          </select>
-        </label>
+        <p className="setting-label">Start playback</p>
+        <SegmentedControl
+          label="Preview start"
+          value={preferences.previewStart}
+          options={[
+            { value: "middle", label: "Middle of song" },
+            { value: "beginning", label: "Beginning" },
+          ]}
+          onChange={(previewStart) =>
+            onChange({ ...preferences, previewStart })
+          }
+        />
       </div>
       <div className="settings-section">
         <h2>
           <Download size={20} />
           Export
         </h2>
-        <label>
-          Default format
-          <select
-            value={preferences.defaultExport}
-            onChange={(e) =>
-              onChange({
-                ...preferences,
-                defaultExport: e.target.value as Preferences["defaultExport"],
-              })
-            }
-          >
-            <option value="txt">Numbered text list (.txt)</option>
-            <option value="m3u8">M3U8 playlist</option>
-            <option value="vdjfolder">VirtualDJ list</option>
-            <option value="json">Crate Relay project</option>
-          </select>
-        </label>
+        <p className="setting-label">Default format</p>
+        <SegmentedControl
+          label="Default export format"
+          value={preferences.defaultExport}
+          options={[
+            { value: "txt", label: "Text list" },
+            { value: "m3u8", label: "M3U8" },
+            { value: "vdjfolder", label: "VirtualDJ" },
+            { value: "json", label: "Project" },
+          ]}
+          onChange={(defaultExport) =>
+            onChange({ ...preferences, defaultExport })
+          }
+        />
       </div>
       <div className="settings-section">
         <h2>

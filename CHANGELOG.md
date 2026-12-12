@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1 — December 12, 2026
+
+- Replace the peak marker with flexible Start/Middle/End placement, for individual songs or a selected group.
+- Simplify transition preferences to a single Tempo ↔ Harmony slider.
+- Remove genre from all transition scoring.
+- Replace Settings dropdowns with animated one-click choices for mixing pace, preview start and export format.
+- Preserve older project anchors and preferences when reopening them.
+
 ## 0.3.0 — December 12, 2026
 
 - Arrange the whole selected pool without requiring a duration target.

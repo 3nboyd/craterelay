@@ -100,6 +100,16 @@ class ScoreTests(unittest.TestCase):
         options['scoring']={'tempoWeight':0,'keyWeight':2,'genreWeight':0}
         self.assertEqual(transition_cost(song('a'),song('b',126,'C#'),0,options)['cost'],12)
 
+    def test_genre_metadata_and_legacy_weight_never_change_cost(self):
+        options={'transition':'Blend','allowSemitoneShift':False,
+                 'scoring':{'tempoWeight':1,'keyWeight':1,'genreWeight':100}}
+        left,right=song('a'),song('b')
+        before=transition_cost(left,right,0,options)
+        right['genre']='Completely different'
+        after=transition_cost(left,right,0,options)
+        self.assertEqual(before,after)
+        self.assertNotIn('genreCost',after)
+
 
 class PlannerTests(unittest.TestCase):
     def setUp(self):

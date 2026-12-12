@@ -11,8 +11,8 @@ A local desktop tool for choosing tracks, arranging a set around DJ-selected mom
 1. Import a populated VirtualDJ CSV, VirtualDJ XML with optional MyLists, or Rekordbox XML.
 2. Browse lists/folders, search, filter and choose a pool.
 3. Arrange all eligible selected tracks by default, or choose an optional exact count/estimated duration.
-4. Pin tracks, edit position/elapsed/clock/progress anchors, mark manual peak moments and lock positions or adjacent pairs directly on the BPM graph.
-5. Set tempo/key/genre priorities and usual play fraction in Settings.
+4. Pin tracks, edit position/elapsed/clock/progress anchors, assign flexible Start/Middle/End placement preferences and lock positions or adjacent pairs directly on the BPM graph.
+5. Set the tempo–harmony balance and usual play fraction with one-click Settings controls.
 6. Generate an explainable draft; review costs, reorder, preview local audio, and undo as needed.
 7. Export numbered text, M3U8, VirtualDJ list or project JSON. Save/reopen project copies.
 
@@ -22,7 +22,7 @@ Electron owns native dialogs, sandboxed IPC, media streaming and new-file writes
 
 The planner builds a valid heap-ranked seed with bounded backtracking, then improves it through block moves and optional replacement. A separate service validates successful output. See ENGINE_CONTRACT.md for constraints, limits and estimation assumptions.
 
-The graph displays BPM and manual order. A peak is a DJ-selected moment; no energy score is derived from BPM. Full duration and estimated performance duration are displayed separately.
+The graph displays BPM and manual order. Section preferences aim for the first, middle or last third without overriding exact pins or locks; no energy score is derived from BPM. Full duration and estimated performance duration are displayed separately.
 
 ## Remaining scope
 

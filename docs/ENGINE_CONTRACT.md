@@ -9,26 +9,26 @@ The renderer sends `generate({workspace, poolIds})` over the native bridge. `pla
 Workspace version remains 2. Existing version 1/2 documents remain readable. New brief fields are optional for compatibility:
 
 - `mode`: `all`, `tracks` or `minutes`. New workspaces default to `all`.
-- `scoring`: `tempoWeight`, `keyWeight`, `genreWeight`, each finite from 0 to 3; defaults are 1. Zero ignores that component.
+- `scoring`: `tempoWeight` and `keyWeight`, each finite from 0 to 3; defaults are 1. The UI balance slider maps left-to-right to `(tempo,key)=(2,0)` through `(1,1)` to `(0,2)`. Legacy genre weights are discarded; genre never contributes to cost.
 - `playFraction`: finite from 0.1 to 1; new workspaces use 0.75. Older projects without this field retain full-song timing (1.0).
-- Entry `peak`: optional boolean. A peak is required; the UI also creates a position anchor when marking an unanchored peak. It is a manual intent marker, not an energy measurement.
+- Entry `section`: optional `start`, `middle` or `end`. These are flexible preferences for the first, middle or final third. Assigned tracks are required, but their section does not override exact anchors, position locks or locked pairs. Legacy peak markers are retired while their anchors and required inclusion are preserved.
 
 Settings persist default scoring and play fraction. Saved project briefs take precedence when reopened. New sets inherit current defaults.
 
 The normalized core request includes:
 
-- `tracks`: IDs, artists, estimated duration, original `fullDuration`, BPM, key and genre.
+- `tracks`: IDs, artists, estimated duration, original `fullDuration`, BPM and key.
 - `blocks`: disjoint lists of IDs, including locked chains.
 - `required`, `fixed`, `fixedByTrack`, `timeAnchors` and optional `closer`.
 - `mode`, `targetCount`, `targetSeconds`, `durationTolerance`, `maxTracks`.
-- `artistSpacingSeconds`, `allowSemitoneShift`, `transition` and `scoring`.
+- `artistSpacingSeconds`, `allowSemitoneShift`, `transition` `scoring` and `sections`.
 - Optional search limits: `maxSeconds`, `maxStates`, `branchLimit`, `maxOptimizationChecks`.
 
 The application translates all-pool arrangement to an exact count after eligibility filtering. A pool above 100 tracks produces a clear error, not a silent truncated set. Required tracks outside the selected pool are included.
 
 ## Results and validation
 
-Core statuses are `ok`, `no_solution`, and `search_limit`. Successful output includes ordered IDs, per-song steps, chosen semitone shifts, performance keys, estimated start times, score and search statistics. `optimal` is always false. The service adds `fullDurationSeconds` separately from estimated `seconds` and reconstructs entries with original anchors, locks and peak markers.
+Core statuses are `ok`, `no_solution`, and `search_limit`. Successful output includes ordered IDs, per-song steps, chosen semitone shifts, performance keys, estimated start times, score and search statistics. `optimal` is always false. The service adds `fullDurationSeconds` separately from estimated `seconds` and reconstructs entries with original anchors, locks and section preferences. Each step includes `sectionCost` separately from musical transition costs.
 
 The service independently checks IDs, uniqueness, count/duration, fixed slots, required songs, pairs, timed anchors, artist spacing and allowed shifts. The renderer applies the result only while the originating workspace remains current. Failed requests leave the old draft intact; a successful generation is undoable. Manual edits invalidate stale scores and shift suggestions.
 
@@ -45,4 +45,4 @@ Stats include seed states, scored edges, backtracks, improvement count and optim
 - Missing duration excludes optional tracks and causes an actionable error for required tracks. Unknown BPM/key incurs a penalty, rather than becoming a fabricated match.
 - Key scores are tag-based heuristics affected by transition style and user weight. ±1-semitone controller suggestions are separate from half/double-time tempo interpretation. Previews and playlist exports do not transpose audio.
 - Continuous pitch effects without controller key lock are not modeled and are disclosed in result notes.
-- Peaks do not imply an automatically detected energy level, curve or audio analysis.
+- Section preferences measure song midpoint progress in all/count mode and estimated midpoint-time progress in minutes mode. Their soft penalty is 18 times distance outside the requested third; competing musical costs can outweigh it. No automatic energy level, curve or audio analysis is implied.

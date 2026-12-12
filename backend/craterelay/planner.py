@@ -141,6 +141,20 @@ def try_block(block, state, tracks, request):
 
         # the music details are in scoring.py; here we only need the edge cost.
         edge = transition_cost(previous, track, previous_shift, request)
+        section = request.get('sections', {}).get(track_id)
+        section_cost = 0.0
+        if section:
+            if request['mode'] == 'tracks':
+                progress = (slot + 0.5) / request['targetCount']
+            else:
+                progress = (elapsed + track['duration'] / 2) / request['targetSeconds']
+            lower = {'start': 0.0, 'middle': 1/3, 'end': 2/3}[section]
+            # Distance from the requested third, not from an exact target.
+            # No cost inside the third; no hard rule outside it.
+            section_cost = round(18 * max(lower-progress, progress-(lower+1/3), 0), 4)
+            edge['section'] = section
+        edge['sectionCost'] = section_cost
+        edge['cost'] = round(edge['cost'] + section_cost, 4)
         edge['trackId'] = track_id
         edge['startSeconds'] = elapsed
         placements.append(edge)

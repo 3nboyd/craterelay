@@ -46,7 +46,8 @@ export type TransitionInfo = {
   keyRelation: string;
   tempoCost: number;
   keyCost: number;
-  genreCost: number;
+  sectionCost?: number;
+  shiftCost?: number;
   trackId: string;
   startSeconds: number;
 };
@@ -87,7 +88,7 @@ export type Entry = {
   locked: boolean;
   transitionLocked: boolean;
   anchor?: Anchor;
-  peak?: boolean;
+  section?: "start" | "middle" | "end";
 };
 export type Brief = {
   mode: "all" | "minutes" | "tracks";
@@ -104,12 +105,10 @@ export type Brief = {
 export type TransitionScoring = {
   tempoWeight: number;
   keyWeight: number;
-  genreWeight: number;
 };
 export const defaultScoring: TransitionScoring = {
   tempoWeight: 1,
   keyWeight: 1,
-  genreWeight: 1,
 };
 export type Preferences = {
   showArtwork: boolean;

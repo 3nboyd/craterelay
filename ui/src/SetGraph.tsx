@@ -4,7 +4,6 @@ import {
   ArrowRight,
   Check,
   Flag,
-  Mountain,
   Link2,
   LockKeyhole,
   Unlock,
@@ -16,6 +15,7 @@ import {
 import type { Anchor, Entry, Track } from "./types";
 import { duration } from "./types";
 import { Artwork } from "./Artwork";
+import { SegmentedControl } from "./SegmentedControl";
 type Props = {
   entries: Entry[];
   byId: Map<string, Track>;
@@ -111,11 +111,11 @@ export function SetGraph({
   return (
     <div className="graph-workspace">
       <div className="graph-guide">
-        <span>
-          <Pin size={12} /> Pin a moment
+        <span title="Section choices aim at the first, middle or final third. Pins and locks take priority.">
+          Sections are flexible
         </span>
         <span>
-          <Mountain size={12} /> Mark a peak
+          <Pin size={12} /> Pin a moment
         </span>
         <span>
           <Link2 size={12} /> Keep a pair
@@ -192,8 +192,9 @@ export function SetGraph({
           {nodes.map(({ entry: e, track: t, x, y }, index) =>
             !t ? null : (
               <article
-                className={`graph-card ${e.anchor ? "anchored" : ""} ${e.peak ? "peak-card" : ""}`}
+                className={`graph-card ${e.anchor ? "anchored" : ""}`}
                 key={e.trackId}
+                data-section={e.section}
                 style={{ left: x, top: y, width: cardWidth }}
                 draggable={!e.locked && e.anchor?.kind !== "position"}
                 onDragStart={(event) => {
@@ -308,27 +309,6 @@ export function SetGraph({
                     {e.anchor ? "Pinned" : "Pin here"}
                   </button>
                   <button
-                    className={`peak-track ${e.peak ? "enabled" : ""}`}
-                    aria-label={`${e.peak ? "Unmark" : "Mark"} peak ${t.title}`}
-                    aria-pressed={Boolean(e.peak)}
-                    title="Mark a peak moment and pin it here. Edit its anchor to choose a different time."
-                    onClick={() =>
-                      onChangeEntry(e.trackId, {
-                        peak: !e.peak,
-                        ...(!e.peak && !e.anchor
-                          ? {
-                              anchor: {
-                                kind: "position",
-                                value: String(index + 1),
-                              },
-                            }
-                          : {}),
-                      })
-                    }
-                  >
-                    <Mountain size={13} /> Peak
-                  </button>
-                  <button
                     className={must.has(t.id) ? "icon enabled" : "icon"}
                     aria-label={`Toggle must-play ${t.title}`}
                     title="Must play"
@@ -353,14 +333,38 @@ export function SetGraph({
                     <ArrowRight size={14} />
                   </button>
                 </div>
+                <SegmentedControl
+                  compact
+                  label={`Section for ${t.title}`}
+                  value={e.section || ""}
+                  options={[
+                    { value: "start", label: "Start" },
+                    { value: "middle", label: "Middle" },
+                    { value: "end", label: "End" },
+                    {
+                      value: "clear",
+                      label: "Clear",
+                      title: "Clear section preference",
+                    },
+                  ]}
+                  onChange={(section) =>
+                    onChangeEntry(e.trackId, {
+                      section:
+                        section === "start" ||
+                        section === "middle" ||
+                        section === "end"
+                          ? section
+                          : undefined,
+                    })
+                  }
+                />
                 {e.anchor && (
                   <button
                     className="graph-anchor-label"
                     aria-label={`Edit anchor for ${t.title}`}
                     onClick={() => openEditor(e, index)}
                   >
-                    {e.peak ? <Mountain size={12} /> : <Pin size={12} />}
-                    {e.peak && "Peak · "}
+                    <Pin size={12} />
                     {e.anchor.kind === "position"
                       ? `Slot ${e.anchor.value}`
                       : e.anchor.kind === "elapsed"

@@ -1,4 +1,4 @@
-# Verification — 0.3.0
+# Verification — 0.3.1
 
 Checked December 12, 2026 on Apple Silicon macOS. All public screenshots use fictional tracks. Personal catalogs and music are not needed for these checks.
 
@@ -6,20 +6,20 @@ Checked December 12, 2026 on Apple Silicon macOS. All public screenshots use fic
 
 | Command                                   | Result                                                                                                                                                                                 |
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm test`                                | 52 passing Python tests covering imports, hardened XML parsing, CSV encodings/delimiters, immutable source files, project migration, preferences, constraints, timing and optimization |
+| `npm test`                                | 56 passing Python tests covering imports, hardened XML parsing, CSV encodings/delimiters, immutable source files, project migration, preferences, constraints, timing and optimization |
 | `npm run test:audio`                      | 2 passing streaming/range tests                                                                                                                                                        |
 | `npm run build`                           | TypeScript and production UI build pass                                                                                                                                                |
 | `npm run test:release`                    | Isolated Electron walkthrough passes                                                                                                                                                   |
 | `npm run test:preview`                    | Generated local WAV plays from its midpoint, pauses and resumes                                                                                                                        |
 | `npm audit --omit=dev --audit-level=high` | No production dependency vulnerabilities reported at this checkpoint                                                                                                                   |
 
-The desktop walkthrough checks all-pool arrangement, unique IDs, fixed opener, timed peak anchor, position/pair locks, manual reorder/undo, failure preserving the draft, pace summaries, priority persistence, all four export formats, restart persistence, native CSV import, source immutability, minimum 1100×720 layout and absence of renderer errors. It writes screenshots and fixture files to an isolated ignored `work/release-check-*` directory.
+The desktop walkthrough checks all-pool arrangement, unique IDs, fixed opener, timed anchor overriding a flexible section preference, position/pair locks, manual reorder/undo, failure preserving the draft, pace summaries, tempo–harmony balance and one-click settings persistence, all four export formats, restart persistence, native CSV import, source immutability, minimum 1100×720 layout and absence of renderer errors. It writes screenshots and fixture files to an isolated ignored `work/release-check-*` directory.
 
 Independent review also exercised 80 adversarial constraint cases combining fixed positions, a locked pair, timed opener, play fractions and scoring weights. All produced valid results after fixing timed-anchor prefix pruning. A separate 60-case optimizer check found no score worse than the valid seed. These are additional development checks, not claims about every possible input or musical quality.
 
 ## Packaging
 
-The Apple Silicon macOS DMG is built locally with the bundled Python core. The same isolated release walkthrough is run against the packaged `.app`, not only the development Electron process. Generated packages stay outside Git.
+The Apple Silicon macOS app is built locally with the bundled Python core. DMG packaging and checksums were verified for 0.3.0; this 0.3.1 pass rebuilt and exercised the app bundle. The same isolated release walkthrough is run against the packaged `.app`, not only the development Electron process. Generated packages stay outside Git.
 
 ```sh
 npm run package:mac
@@ -30,4 +30,4 @@ The app is unsigned and not notarized. Windows installation/execution, Intel Mac
 
 ## Modeling limits
 
-Planning is bounded, supports up to 100 tracks, and does not prove global optimality. A search-limit result does not prove infeasibility. Timing is a chosen fraction of full duration, with no measured cue trimming or overlap. Manual peak pins are not audio energy analysis. Key shifts are controller suggestions and do not transpose audio or playlists. Read README.md and ENGINE_CONTRACT.md for supported formats and constraints.
+Planning is bounded, supports up to 100 tracks, and does not prove global optimality. A search-limit result does not prove infeasibility. Timing is a chosen fraction of full duration, with no measured cue trimming or overlap. Start/Middle/End are flexible placement preferences, not audio energy analysis. Key shifts are controller suggestions and do not transpose audio or playlists. Read README.md and ENGINE_CONTRACT.md for supported formats and constraints.

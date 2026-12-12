@@ -68,18 +68,19 @@ class ServiceTests(unittest.TestCase):
         self.w['draft'][0]['semitones']=0;self.w['plan']={'algorithm':'x','score':'wrong'}
         with self.assertRaises(ValueError):self.catalog.save_workspace(self.w)
 
-    def test_arrange_all_timing_peak_and_preferences_roundtrip(self):
+    def test_arrange_all_timing_section_and_preferences_roundtrip(self):
         self.w['brief'].update(mode='all',target=999,playFraction=0.5,
-                              scoring={'tempoWeight':2,'keyWeight':0,'genreWeight':1})
+                              scoring={'tempoWeight':2,'keyWeight':0})
         self.w['draft']=[{'trackId':self.ids[2],'locked':False,'transitionLocked':False,
-                          'peak':True,'anchor':{'kind':'position','value':'1'}}]
+                          'section':'end','anchor':{'kind':'position','value':'1'}}]
         self.w['banned']=[self.ids[1]]
         result=generate_for_workspace(self.catalog,self.w,self.ids[:5])
         self.assertEqual(result['status'],'ok')
         self.assertEqual(len(result['order']),4)
         self.assertEqual(result['seconds'],360)
         self.assertEqual(result['fullDurationSeconds'],720)
-        self.assertTrue(result['entries'][0]['peak'])
+        self.assertEqual(result['entries'][0]['section'],'end')
+        self.assertGreater(result['entries'][0]['transitionInfo']['sectionCost'],0)
         self.assertEqual(result['order'][0],self.ids[2])
         self.assertEqual(result['steps'][1]['startSeconds'],90)
         checked={**self.w,'draft':result['entries']}
@@ -88,8 +89,8 @@ class ServiceTests(unittest.TestCase):
 
     def test_invalid_weights_and_fractions_are_rejected(self):
         for settings in [{'playFraction':0},{'playFraction':True},
-                         {'scoring':{'tempoWeight':float('nan'),'keyWeight':1,'genreWeight':1}},
-                         {'scoring':{'tempoWeight':-1,'keyWeight':1,'genreWeight':1}},
+                         {'scoring':{'tempoWeight':float('nan'),'keyWeight':1}},
+                         {'scoring':{'tempoWeight':-1,'keyWeight':1}},
                          {'scoring':{'tempoWeight':1}}]:
             with self.subTest(settings=settings):
                 w={**self.w,'brief':{**self.w['brief'],**settings}}
@@ -120,5 +121,33 @@ class ServiceTests(unittest.TestCase):
         w=workspace(ids);w['draft']=[];w['brief'].update(mode='all',artistSpacing=0)
         with self.assertRaisesRegex(ValueError,'up to 100'):
             generate_for_workspace(self.catalog,w,ids)
+
+    def test_multiple_section_preferences_arrange_flexible_thirds(self):
+        self.w['brief'].update(mode='all',playFraction=1)
+        self.w['draft']=[{'trackId':self.ids[i],'locked':False,'transitionLocked':False,
+                         'section':section} for i,section in
+                         [(0,'end'),(1,'middle'),(2,'start'),(3,'end'),(4,'start'),(5,'middle')]]
+        result=generate_for_workspace(self.catalog,self.w,[])
+        self.assertEqual(result['status'],'ok')
+        self.assertEqual(len(result['order']),6)
+        self.assertEqual({e['section'] for e in result['entries'][:2]},{'start'})
+        self.assertEqual({e['section'] for e in result['entries'][2:4]},{'middle'})
+        self.assertEqual({e['section'] for e in result['entries'][4:]},{'end'})
+        self.assertEqual(sum(step['sectionCost'] for step in result['steps']),0)
+        for step in result['steps']:
+            self.assertNotIn('genreCost',step)
+            self.assertAlmostEqual(step['cost'],sum(step[k] for k in
+                                   ('tempoCost','keyCost','shiftCost','sectionCost')),places=3)
+
+    def test_section_timing_uses_estimated_minutes_and_locks_win(self):
+        self.w['brief'].update(mode='minutes',target=6,playFraction=.5)
+        self.w['draft']=[{'trackId':self.ids[0],'locked':True,'transitionLocked':False,'section':'end'},
+                         {'trackId':self.ids[1],'locked':False,'transitionLocked':False,'section':'start'}]
+        result=generate_for_workspace(self.catalog,self.w,self.ids[:4])
+        self.assertEqual(result['status'],'ok')
+        self.assertEqual(result['order'][0],self.ids[0])
+        self.assertGreater(result['steps'][0]['sectionCost'],0)
+        self.assertEqual(result['seconds'],360)
+        self.assertEqual(result['entries'][0]['section'],'end')
 
 if __name__=='__main__':unittest.main()

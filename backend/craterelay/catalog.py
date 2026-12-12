@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 from defusedxml import ElementTree as ET
-from .projects import migrate_workspace, PREFERENCES, SCORING_DEFAULTS
+from .projects import migrate_workspace, PREFERENCES, SCORING_DEFAULTS, migrate_scoring
 
 SCHEMA_VERSION = 1
 MAX_IMPORT_BYTES = 64 * 1024 * 1024
@@ -200,11 +200,15 @@ class Catalog:
             if 'transitionInfo' in entry:
                 edge=entry['transitionInfo']
                 if not isinstance(edge,dict) or edge.get('trackId')!=entry['trackId'] or not isinstance(edge.get('keyRelation'),str):raise ValueError('Invalid transition explanation.')
-                for key in ['cost','tempoCost','keyCost','genreCost','startSeconds']:
+                for key in ['cost','tempoCost','keyCost','startSeconds']:
                     if type(edge.get(key)) not in [int,float] or not math.isfinite(edge[key]) or edge[key]<0:raise ValueError('Invalid transition numbers.')
                 value=edge.get('bpmChangePercent')
                 if value is not None and (type(value) not in [int,float] or not math.isfinite(value) or value<0):raise ValueError('Invalid BPM gap.')
-            if 'peak' in entry and not isinstance(entry['peak'],bool):raise ValueError('Invalid peak marker.')
+            if 'section' in entry and entry['section'] not in ('start','middle','end'):raise ValueError('Invalid section preference.')
+            if 'transitionInfo' in entry:
+                for key in ('sectionCost','shiftCost'):
+                    value=entry['transitionInfo'].get(key,0)
+                    if type(value) not in [int,float] or not math.isfinite(value) or value<0:raise ValueError('Invalid transition cost component.')
             anchor=entry.get('anchor')
             if anchor is not None:
                 if not isinstance(anchor,dict) or anchor.get('kind') not in ['position','elapsed','clock','progress'] or not isinstance(anchor.get('value'),str):raise ValueError('Invalid anchor.')
@@ -227,11 +231,14 @@ class Catalog:
 
     def get_preferences(self):
         row=self.db.execute("SELECT data FROM settings WHERE key='preferences'").fetchone()
-        return {**PREFERENCES,**(json.loads(row[0]) if row else {})}
+        result={**PREFERENCES,**(json.loads(row[0]) if row else {})}
+        result['scoring']=migrate_scoring(result['scoring'])
+        return result
 
     def save_preferences(self, preferences):
         if not isinstance(preferences,dict) or not isinstance(preferences.get('showArtwork'),bool) or preferences.get('previewStart') not in ['middle','beginning'] or preferences.get('defaultExport') not in ['txt','m3u8','vdjfolder','json']:
             raise ValueError('Invalid application settings.')
+        preferences={**preferences,'scoring':migrate_scoring(preferences.get('scoring',SCORING_DEFAULTS))}
         validate_planning_preferences(preferences)
         clean={key:preferences.get(key,value) for key,value in PREFERENCES.items()}
         with self.db:self.db.execute("INSERT OR REPLACE INTO settings VALUES('preferences',?)",(json.dumps(clean),))
