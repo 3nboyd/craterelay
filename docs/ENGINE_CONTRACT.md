@@ -1,45 +1,48 @@
 # Planner interface
 
-The implemented algorithm lives in `backend/craterelay/planner.py`. It uses a custom min-heap, dictionaries, sets, a greedy walk through an implicit directed weighted graph, and limited backtracking. See ALGORITHM_GUIDE.md for the class presentation walkthrough.
+`backend/craterelay/planner.py` is a pure Python core. It finds a feasible seed using heap-ranked choices and bounded backtracking, then applies constraint-checked block relocations, swaps and optional-track replacements. It imports no Electron, database, XML or audio code. The result is a bounded heuristic, not a proven optimum.
 
-Key-label parsing and display names live in `parsing.py`; musical transition costs live in `scoring.py`. The planner imports these helpers so its source stays focused on the data structures and search. The request/result interface is unchanged.
+## Request boundary
 
-## Application entry point
+The renderer sends `generate({workspace, poolIds})` over the native bridge. `planning_service.py` validates the project, filters the catalog pool, adds required tracks, groups locked adjacent chains into indivisible blocks, translates anchors and invokes `generate_plan`.
 
-The renderer sends `generate({workspace, poolIds})` over the native bridge. `backend/craterelay/planning_service.py` validates the workspace, reads catalog records, filters excluded/ineligible tracks, adds required/anchored/locked tracks to the pool, groups locked pairs, and translates clock/progress anchors.
+Workspace version remains 2. Existing version 1/2 documents remain readable. New brief fields are optional for compatibility:
 
-It calls the pure `generate_plan(request)` function with normalized tracks and constraints. The algorithm imports no Electron, database, XML or audio code.
+- `mode`: `all`, `tracks` or `minutes`. New workspaces default to `all`.
+- `scoring`: `tempoWeight`, `keyWeight`, `genreWeight`, each finite from 0 to 3; defaults are 1. Zero ignores that component.
+- `playFraction`: finite from 0.1 to 1; new workspaces use 0.75. Older projects without this field retain full-song timing (1.0).
+- Entry `peak`: optional boolean. A peak is required; the UI also creates a position anchor when marking an unanchored peak. It is a manual intent marker, not an energy measurement.
 
-Normalized request fields:
+Settings persist default scoring and play fraction. Saved project briefs take precedence when reopened. New sets inherit current defaults.
 
-- `tracks`: ID, title, tagged artists, positive known duration, BPM/key and genre.
-- `blocks`: disjoint lists of song IDs; a block is one song or a locked adjacent chain.
-- `required`: all must-play, anchored and locked song IDs.
-- `fixed` / `fixedByTrack`: exact zero-based slot requirements in both directions.
-- `timeAnchors`: ID to target seconds and tolerance.
-- `closer`: optional required last song.
+The normalized core request includes:
+
+- `tracks`: IDs, artists, estimated duration, original `fullDuration`, BPM, key and genre.
+- `blocks`: disjoint lists of IDs, including locked chains.
+- `required`, `fixed`, `fixedByTrack`, `timeAnchors` and optional `closer`.
 - `mode`, `targetCount`, `targetSeconds`, `durationTolerance`, `maxTracks`.
-- `artistSpacingSeconds`, `allowSemitoneShift`, `transition`.
-- Optional test/search limits: `maxSeconds`, `maxStates`, `branchLimit`.
+- `artistSpacingSeconds`, `allowSemitoneShift`, `transition` and `scoring`.
+- Optional search limits: `maxSeconds`, `maxStates`, `branchLimit`, `maxOptimizationChecks`.
 
-## Result
+The application translates all-pool arrangement to an exact count after eligibility filtering. A pool above 100 tracks produces a clear error, not a silent truncated set. Required tracks outside the selected pool are included.
 
-The core returns `ok`, `no_solution` or `search_limit`. A successful result has ordered IDs, a per-song step list, start times, edge costs, chosen semitone shifts, planned performance keys, total full-track duration, score and search statistics. `optimal` is always false.
+## Results and validation
 
-The application service independently checks returned IDs, count/duration, fixed slots, required songs, locked pairs, time anchors, artist spacing and allowed shifts. It reconstructs saved graph entries with the original anchor/lock fields. The renderer applies the result only if the user has not changed the workspace while generation was running. It saves the plan summary and explanations through the normal autosave path. Failed generation leaves the prior draft intact; successful generation is undoable.
+Core statuses are `ok`, `no_solution`, and `search_limit`. Successful output includes ordered IDs, per-song steps, chosen semitone shifts, performance keys, estimated start times, score and search statistics. `optimal` is always false. The service adds `fullDurationSeconds` separately from estimated `seconds` and reconstructs entries with original anchors, locks and peak markers.
 
-Manual changes to order, brief, must-play or exclusion rules clear stale scoring/shift suggestions. Renaming a set does not invalidate its plan. Regeneration preserves fixed track positions and pair adjacency; it may choose new controller-shift suggestions.
+The service independently checks IDs, uniqueness, count/duration, fixed slots, required songs, pairs, timed anchors, artist spacing and allowed shifts. The renderer applies the result only while the originating workspace remains current. Failed requests leave the old draft intact; a successful generation is undoable. Manual edits invalidate stale scores and shift suggestions.
 
-## Modeled limits
+Stats include seed states, scored edges, backtracks, improvement count and optimization checks. Optimization accepts only strictly lower-cost valid states. Search and local improvement share a default five-second budget, with up to 2,000 seed states, eight branches per state and 2,000 improvement checks. A limited failure is not a proof of infeasibility.
 
-- Count targets are exact and capped at 100 tracks.
-- Duration targets allow ±5%, capped at 60 seconds; no overlap or cue trimming is modeled.
-- Elapsed-time anchors allow ±1 second; clock and intermediate duration-progress anchors allow ±30 seconds. Clock times wrap across midnight.
-- Count-mode progress anchors map to slots; duration 0%/100% means opener/closer.
-- Artist spacing uses tagged artist starts, with common comma/semicolon/feat splitting; aliases and every collaboration naming style are not resolved.
-- Missing/invalid durations exclude a track; a required one causes a clear error. Unknown key/BPM carries a penalty instead of a guessed value.
-- Half-step permission enables ±1-semitone controller suggestions, separate from half/double-time BPM interpretation. Previews and ordinary playlists do not transpose audio.
-- Key costs are heuristic tag comparisons. Continuous pitch changes from tempo adjustment without key lock are not modeled and are disclosed in result notes.
-- The default search tries up to 8 candidates per state, 2,000 expanded states, 5 seconds and 100 tracks. A limited failure is not a proof of infeasibility.
+## Timing and musical assumptions
 
-No energy input, curve, score or analysis is part of the planner.
+- At most 100 tracks. Exact count in tracks/all modes.
+- Estimated timing equals each full duration multiplied by `playFraction`; cue trimming and transition overlaps are not measured.
+- Minute targets allow ±5%, capped at 60 seconds.
+- Elapsed anchors allow ±1 second; clock and intermediate minute-progress anchors allow ±30 seconds. Clock anchors wrap across midnight.
+- Count/all progress anchors map to positions; minute 0%/100% anchors mean opener/closer.
+- Artist spacing uses estimated start times and tagged names, split on common collaboration delimiters. Aliases and every naming convention are not resolved.
+- Missing duration excludes optional tracks and causes an actionable error for required tracks. Unknown BPM/key incurs a penalty, rather than becoming a fabricated match.
+- Key scores are tag-based heuristics affected by transition style and user weight. ±1-semitone controller suggestions are separate from half/double-time tempo interpretation. Previews and playlist exports do not transpose audio.
+- Continuous pitch effects without controller key lock are not modeled and are disclosed in result notes.
+- Peaks do not imply an automatically detected energy level, curve or audio analysis.

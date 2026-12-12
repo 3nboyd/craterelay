@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Check,
   Flag,
+  Mountain,
   Link2,
   LockKeyhole,
   Unlock,
@@ -59,8 +60,8 @@ export function SetGraph({
   const high = bpms.length
     ? Math.max(low + 20, Math.ceil((Math.max(...bpms) + 5) / 10) * 10)
     : 140;
-  const cardWidth = 218,
-    step = 260,
+  const cardWidth = 238,
+    step = 280,
     width = Math.max(780, 90 + Math.max(entries.length, 3) * step);
   const axisY = (bpm: number) => 100 + ((high - bpm) / (high - low)) * 200;
   const nodes = entries.map((e, i) => ({
@@ -109,6 +110,18 @@ export function SetGraph({
   }
   return (
     <div className="graph-workspace">
+      <div className="graph-guide">
+        <span>
+          <Pin size={12} /> Pin a moment
+        </span>
+        <span>
+          <Mountain size={12} /> Mark a peak
+        </span>
+        <span>
+          <Link2 size={12} /> Keep a pair
+        </span>
+        <span>Drag to reorder · Alt + ← / →</span>
+      </div>
       <div
         className="graph-scroll"
         onDragOver={(e) => e.preventDefault()}
@@ -179,7 +192,7 @@ export function SetGraph({
           {nodes.map(({ entry: e, track: t, x, y }, index) =>
             !t ? null : (
               <article
-                className={`graph-card ${e.anchor ? "anchored" : ""}`}
+                className={`graph-card ${e.anchor ? "anchored" : ""} ${e.peak ? "peak-card" : ""}`}
                 key={e.trackId}
                 style={{ left: x, top: y, width: cardWidth }}
                 draggable={!e.locked && e.anchor?.kind !== "position"}
@@ -211,9 +224,20 @@ export function SetGraph({
                   <span className="graph-slot">
                     {String(index + 1).padStart(2, "0")}
                   </span>
-                  <span className="graph-time">{duration(elapsed[index])}</span>
+                  <span
+                    className="graph-time"
+                    title="Estimated start at your usual mixing pace"
+                  >
+                    ≈ {duration(elapsed[index])}
+                  </span>
                   <button
                     className={`icon ${e.locked ? "enabled" : ""}`}
+                    title={
+                      e.locked
+                        ? "Unlock position"
+                        : "Lock this position during generation"
+                    }
+                    aria-pressed={e.locked}
                     aria-label={`${e.locked ? "Unlock" : "Lock"} position ${index + 1}`}
                     onClick={() =>
                       onChangeEntry(e.trackId, { locked: !e.locked })
@@ -284,6 +308,27 @@ export function SetGraph({
                     {e.anchor ? "Pinned" : "Pin here"}
                   </button>
                   <button
+                    className={`peak-track ${e.peak ? "enabled" : ""}`}
+                    aria-label={`${e.peak ? "Unmark" : "Mark"} peak ${t.title}`}
+                    aria-pressed={Boolean(e.peak)}
+                    title="Mark a peak moment and pin it here. Edit its anchor to choose a different time."
+                    onClick={() =>
+                      onChangeEntry(e.trackId, {
+                        peak: !e.peak,
+                        ...(!e.peak && !e.anchor
+                          ? {
+                              anchor: {
+                                kind: "position",
+                                value: String(index + 1),
+                              },
+                            }
+                          : {}),
+                      })
+                    }
+                  >
+                    <Mountain size={13} /> Peak
+                  </button>
+                  <button
                     className={must.has(t.id) ? "icon enabled" : "icon"}
                     aria-label={`Toggle must-play ${t.title}`}
                     title="Must play"
@@ -314,7 +359,8 @@ export function SetGraph({
                     aria-label={`Edit anchor for ${t.title}`}
                     onClick={() => openEditor(e, index)}
                   >
-                    <Pin size={12} />
+                    {e.peak ? <Mountain size={12} /> : <Pin size={12} />}
+                    {e.peak && "Peak · "}
                     {e.anchor.kind === "position"
                       ? `Slot ${e.anchor.value}`
                       : e.anchor.kind === "elapsed"
@@ -328,6 +374,12 @@ export function SetGraph({
                   <button
                     className={`graph-pair ${e.transitionLocked ? "enabled" : ""}`}
                     aria-label={`${e.transitionLocked ? "Unlock" : "Lock"} pair after ${t.title}`}
+                    aria-pressed={e.transitionLocked}
+                    title={
+                      e.transitionLocked
+                        ? "Unlock this pair"
+                        : "Keep these two tracks together"
+                    }
                     onClick={() =>
                       onChangeEntry(e.trackId, {
                         transitionLocked: !e.transitionLocked,

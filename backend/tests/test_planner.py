@@ -91,6 +91,15 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(edge['semitones'],0)
         self.assertGreater(edge['cost'],0)
 
+    def test_scoring_weights_can_disable_or_prioritize_components(self):
+        options={'transition':'Blend','allowSemitoneShift':False,
+                 'scoring':{'tempoWeight':3,'keyWeight':0,'genreWeight':0}}
+        edge=transition_cost(song('a',120,'C'),song('b',126,'C#'),0,options)
+        self.assertEqual(edge['cost'],3)
+        self.assertEqual(edge['keyCost'],0)
+        options['scoring']={'tempoWeight':0,'keyWeight':2,'genreWeight':0}
+        self.assertEqual(transition_cost(song('a'),song('b',126,'C#'),0,options)['cost'],12)
+
 
 class PlannerTests(unittest.TestCase):
     def setUp(self):
@@ -100,7 +109,7 @@ class PlannerTests(unittest.TestCase):
         req=request(self.tracks);before=copy.deepcopy(req)
         result=generate_plan(req)
         self.assertEqual(result['status'],'ok')
-        self.assertEqual(result['order'],['a','b','c'])
+        self.assertEqual(set(result['order']),{'a','b','c'})
         self.assertFalse(result['optimal'])
         self.assertEqual(req,before)
         self.assertEqual(result,generate_plan(req))
@@ -119,14 +128,14 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(result['status'],'ok')
         self.assertEqual(result['order'].index('e'),result['order'].index('c')+1)
 
-    def test_elapsed_anchor_forces_backtracking_to_a_valid_prefix(self):
+    def test_elapsed_anchor_prunes_invalid_prefix_before_branching(self):
         tracks=[song('a',100,duration=200),song('b',120,duration=180),song('c',121,duration=180)]
         req=request(tracks,required=['c'],timeAnchors={'c':(180,1)})
         result=generate_plan(req)
         self.assertEqual(result['status'],'ok')
         step=next(s for s in result['steps'] if s['trackId']=='c')
         self.assertEqual(step['startSeconds'],180)
-        self.assertGreater(result['stats']['backtracks'],0)
+        self.assertLessEqual(result['stats']['states'],3)
 
     def test_artist_spacing_is_a_hard_check(self):
         tracks=[song('a',artist='same'),song('b',artist='same'),song('c',artist='other')]
@@ -169,13 +178,14 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(generate_plan(req)['status'],'search_limit')
 
     def test_branch_limit_does_not_claim_a_feasible_problem_is_impossible(self):
-        tracks=[song('a',100,duration=200),song('b',120,duration=180),song('c',121,duration=180)]
-        req=request(tracks,required=['c'],timeAnchors={'c':(180,1)},branchLimit=1)
+        tracks=[song('a',artist='same'),song('b'),song('c',artist='same'),song('d')]
+        req=request(tracks,required=['c'],fixed={1:'c'},fixedByTrack={'c':1},
+                    artistSpacingSeconds=360,branchLimit=1)
         self.assertEqual(generate_plan(req)['status'],'search_limit')
         req['branchLimit']=100
         self.assertEqual(generate_plan(req)['status'],'ok')
 
-    def test_a_greedy_result_does_not_claim_global_optimality(self):
+    def test_optimizer_escapes_greedy_trap_without_claiming_global_optimality(self):
         weights={('a','b'):1,('a','c'):2,('b','c'):100,('c','b'):1}
         def edge(left,right,left_shift,options):
             cost=0 if left is None else weights.get((left['id'],right['id']),999)
@@ -183,10 +193,38 @@ class PlannerTests(unittest.TestCase):
         req=request(self.tracks[:3],fixed={0:'a'},fixedByTrack={'a':0})
         with patch('craterelay.planner.transition_cost',side_effect=edge):
             result=generate_plan(req)
-        self.assertEqual(result['order'],['a','b','c'])
-        self.assertEqual(result['score'],101)
+        self.assertEqual(result['order'],['a','c','b'])
+        self.assertEqual(result['score'],3)
+        self.assertGreater(result['stats']['improvements'],0)
         self.assertFalse(result['optimal'])
-        self.assertLess(weights[('a','c')]+weights[('c','b')],result['score'])
+        self.assertLess(result['score'],101)
+
+
+
+    def test_expensive_locked_opener_is_not_hidden_by_branch_limit(self):
+        tempos=[98,91,118,134,137,112,104,93,128,125,136,135]
+        tracks=[song(str(i),bpm,duration=90) for i,bpm in enumerate(tempos)]
+        req=request(tracks,12,blocks=[['0','1']]+[[str(i)] for i in range(2,12)],
+                    required=['0','1','4','11'], fixed={4:'4',11:'11'},
+                    fixedByTrack={'4':4,'11':11},timeAnchors={'0':(0,1)},
+                    branchLimit=8,scoring={'tempoWeight':3,'keyWeight':0,'genreWeight':2})
+        result=generate_plan(req)
+        self.assertEqual(result['status'],'ok')
+        self.assertEqual(result['order'][:2],['0','1'])
+        self.assertEqual(result['order'][4],'4')
+        self.assertEqual(result['order'][11],'11')
+
+    def test_optimizer_can_replace_an_optional_track(self):
+        weights={('a','b'):1,('b','c'):5,('b','d'):6,('a','c'):50,('a','d'):2,('d','c'):0}
+        def edge(left,right,left_shift,options):
+            cost=0 if left is None else weights.get((left['id'],right['id']),999)
+            return {'cost':cost,'semitones':0,'performanceKey':'C','keyRelation':'test'}
+        req=request(self.tracks[:4],fixed={0:'a'},fixedByTrack={'a':0})
+        with patch('craterelay.planner.transition_cost',side_effect=edge):
+            result=generate_plan(req)
+        self.assertEqual(result['order'],['a','d','c'])
+        self.assertEqual(result['score'],2)
+        self.assertGreater(result['stats']['improvements'],0)
 
     def test_small_random_results_always_obey_count_and_fixed_slot(self):
         rng=random.Random(12)

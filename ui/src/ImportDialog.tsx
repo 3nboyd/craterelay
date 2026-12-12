@@ -23,7 +23,12 @@ export function ImportDialog({
         kind === "file"
           ? await window.crate?.selectDatabase()
           : await window.crate?.selectLists();
-      if (v) (kind === "file" ? setFile : setLists)(v);
+      if (v) {
+        if (kind === "file") {
+          setFile(v);
+          setLists("");
+        } else setLists(v);
+      }
     } catch (e) {
       setError(String(e));
     }
@@ -35,7 +40,7 @@ export function ImportDialog({
     try {
       const result = await window.crate.importLibrary({
         filePath: file,
-        listsPath: lists || undefined,
+        listsPath: /\.xml$/i.test(file) ? lists || undefined : undefined,
         pathMappings: from && to ? [{ from, to }] : [],
       });
       onImported(result);
@@ -55,8 +60,8 @@ export function ImportDialog({
     >
       <div className="modal-body">
         <p className="muted">
-          Choose a database from your computer. Everything stays local; the
-          source is only read.
+          Choose a CSV or XML library export from your computer. Everything
+          stays local; the source is only read.
         </p>
         <button
           className="file-drop"
@@ -65,27 +70,38 @@ export function ImportDialog({
         >
           <Database size={30} />
           <strong>
-            {file ? file.split(/[\\/]/).pop() : "Choose database file"}
+            {file ? file.split(/[\\/]/).pop() : "Choose library export"}
           </strong>
-          <span>VirtualDJ database.xml · Rekordbox XML</span>
+          <span>VirtualDJ browser CSV · VirtualDJ XML · Rekordbox XML</span>
         </button>
         {file && <p className="filepath">{file}</p>}
-        <div className="section-label">
-          VIRTUALDJ LISTS <span>OPTIONAL</span>
-        </div>
-        <button
-          className="button full"
-          disabled={busy || !window.crate}
-          onClick={() => pick("lists")}
-        >
-          <FolderOpen size={16} />
-          {lists ? "Change MyLists folder" : "Choose MyLists folder"}
-        </button>
-        {lists && <p className="filepath">{lists}</p>}
-        <p className="hint">
-          Lists live beside the database, in MyLists. Without them you can still
-          browse by music folder.
-        </p>
+        {/\.xml$/i.test(file) ? (
+          <>
+            <div className="section-label">
+              VIRTUALDJ LISTS <span>OPTIONAL</span>
+            </div>
+            <button
+              className="button full"
+              disabled={busy || !window.crate}
+              onClick={() => pick("lists")}
+            >
+              <FolderOpen size={16} />
+              {lists ? "Change MyLists folder" : "Choose MyLists folder"}
+            </button>
+            {lists && <p className="filepath">{lists}</p>}
+            <p className="hint">
+              For VirtualDJ XML, optionally include the MyLists folder beside
+              the database. Rekordbox playlists are already included in its XML
+              export.
+            </p>
+          </>
+        ) : (
+          <p className="hint">
+            For a simple VirtualDJ import, show Length, BPM, Key and File Path columns,
+            then use Browser Options → Export browser view → CSV. One populated
+            CSV is enough.
+          </p>
+        )}
         <details>
           <summary>Map a moved drive or Windows path</summary>
           <p className="hint">

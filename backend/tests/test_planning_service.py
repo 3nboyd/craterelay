@@ -68,4 +68,57 @@ class ServiceTests(unittest.TestCase):
         self.w['draft'][0]['semitones']=0;self.w['plan']={'algorithm':'x','score':'wrong'}
         with self.assertRaises(ValueError):self.catalog.save_workspace(self.w)
 
+    def test_arrange_all_timing_peak_and_preferences_roundtrip(self):
+        self.w['brief'].update(mode='all',target=999,playFraction=0.5,
+                              scoring={'tempoWeight':2,'keyWeight':0,'genreWeight':1})
+        self.w['draft']=[{'trackId':self.ids[2],'locked':False,'transitionLocked':False,
+                          'peak':True,'anchor':{'kind':'position','value':'1'}}]
+        self.w['banned']=[self.ids[1]]
+        result=generate_for_workspace(self.catalog,self.w,self.ids[:5])
+        self.assertEqual(result['status'],'ok')
+        self.assertEqual(len(result['order']),4)
+        self.assertEqual(result['seconds'],360)
+        self.assertEqual(result['fullDurationSeconds'],720)
+        self.assertTrue(result['entries'][0]['peak'])
+        self.assertEqual(result['order'][0],self.ids[2])
+        self.assertEqual(result['steps'][1]['startSeconds'],90)
+        checked={**self.w,'draft':result['entries']}
+        self.catalog.save_workspace(checked)
+        self.assertEqual(self.catalog.load()['workspace'],checked)
+
+    def test_invalid_weights_and_fractions_are_rejected(self):
+        for settings in [{'playFraction':0},{'playFraction':True},
+                         {'scoring':{'tempoWeight':float('nan'),'keyWeight':1,'genreWeight':1}},
+                         {'scoring':{'tempoWeight':-1,'keyWeight':1,'genreWeight':1}},
+                         {'scoring':{'tempoWeight':1}}]:
+            with self.subTest(settings=settings):
+                w={**self.w,'brief':{**self.w['brief'],**settings}}
+                with self.assertRaises(ValueError):make_request(self.catalog,w,self.ids)
+
+    def test_timed_anchor_uses_mix_estimate(self):
+        self.w['brief']['playFraction']=0.5
+        self.w['draft']=[{'trackId':self.ids[1],'locked':False,'transitionLocked':False,
+                          'anchor':{'kind':'elapsed','value':'01:30'}}]
+        result=generate_for_workspace(self.catalog,self.w,self.ids)
+        self.assertEqual(result['status'],'ok')
+        self.assertEqual(result['order'][1],self.ids[1])
+
+    def test_all_mode_ignores_obsolete_target(self):
+        self.w['brief']['mode']='all'
+        # A target value from a previously saved duration brief is ignored.
+        self.w['brief']['target']=120
+        result=generate_for_workspace(self.catalog,self.w,self.ids)
+        self.assertEqual(len(result['order']),len(self.ids))
+
+    def test_all_mode_rejects_over_100_instead_of_truncating(self):
+        file=Path(self.temp.name)/'large.xml'
+        file.write_text('<VirtualDJ_Database>'+''.join(
+            f'<Song FilePath="/music/large{i}.mp3"><Infos SongLength="180"/></Song>'
+            for i in range(101))+'</VirtualDJ_Database>')
+        data=self.catalog.import_library(str(file))
+        ids=[t['id'] for t in data['tracks']]
+        w=workspace(ids);w['draft']=[];w['brief'].update(mode='all',artistSpacing=0)
+        with self.assertRaisesRegex(ValueError,'up to 100'):
+            generate_for_workspace(self.catalog,w,ids)
+
 if __name__=='__main__':unittest.main()

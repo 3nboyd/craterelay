@@ -208,7 +208,7 @@ function register() {
     const result = await dialog.showOpenDialog(window, {
       title: "Import a DJ database",
       properties: ["openFile"],
-      filters: [{ name: "DJ library XML", extensions: ["xml"] }],
+      filters: [{ name: "DJ library XML or CSV", extensions: ["xml", "csv"] }],
     });
     if (result.canceled) return null;
     chosenFiles.add(result.filePaths[0]);

@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 from defusedxml import ElementTree as ET
-from .projects import migrate_workspace, PREFERENCES
+from .projects import migrate_workspace, PREFERENCES, SCORING_DEFAULTS
 
 SCHEMA_VERSION = 1
 MAX_IMPORT_BYTES = 64 * 1024 * 1024
@@ -20,6 +20,18 @@ def number(value):
         return v if math.isfinite(v) else None
     except (ValueError, TypeError):
         return None
+
+
+def validate_planning_preferences(settings):
+    fraction=settings.get('playFraction',1)
+    if type(fraction) not in [int,float] or not math.isfinite(fraction) or not 0.1<=fraction<=1:
+        raise ValueError('Play fraction must be between 10% and 100%.')
+    scoring=settings.get('scoring',SCORING_DEFAULTS)
+    if not isinstance(scoring,dict) or set(scoring)!=set(SCORING_DEFAULTS):
+        raise ValueError('Invalid transition scoring preferences.')
+    for value in scoring.values():
+        if type(value) not in [int,float] or not math.isfinite(value) or not 0<=value<=3:
+            raise ValueError('Transition weights must be between 0 and 3.')
 
 
 def path_key(path):
@@ -107,15 +119,19 @@ class Catalog:
     def load(self):
         row = self.db.execute("SELECT data FROM settings WHERE key='workspace'").fetchone()
         report = self.db.execute("SELECT data FROM settings WHERE key='import_report'").fetchone()
-        return {'tracks':[{k:v for k,v in json.loads(r[0]).items() if k!='energy'} for r in self.db.execute('SELECT data FROM tracks ORDER BY rowid')], 'collections':[json.loads(r[0]) for r in self.db.execute('SELECT data FROM collections ORDER BY rowid')], 'workspace':migrate_workspace(json.loads(row[0])) if row else None, 'report':json.loads(report[0]) if report else None, 'preferences':self.get_preferences(), 'engine':{'implemented':True,'version':'greedy-min-heap-v1'}}
+        return {'tracks':[{k:v for k,v in json.loads(r[0]).items() if k!='energy'} for r in self.db.execute('SELECT data FROM tracks ORDER BY rowid')], 'collections':[json.loads(r[0]) for r in self.db.execute('SELECT data FROM collections ORDER BY rowid')], 'workspace':migrate_workspace(json.loads(row[0])) if row else None, 'report':json.loads(report[0]) if report else None, 'preferences':self.get_preferences(), 'engine':{'implemented':True,'version':'constrained-local-search-v2'}}
 
     def import_library(self, filePath, listsPath=None, pathMappings=None):
         file = Path(filePath).resolve()
         mappings = pathMappings or []
         if len(mappings)>20: raise ValueError('Too many path mappings.')
-        root = read_xml(file)
+        is_csv = file.suffix.casefold() in ('.csv','.tsv')
+        root = None if is_csv else read_xml(file)
         notes = []
-        if root.tag == 'VirtualDJ_Database':
+        if is_csv:
+            from .csv_import import parse_csv
+            tracks, lists, notes = parse_csv(file, mappings)
+        elif root.tag == 'VirtualDJ_Database':
             tracks = parse_virtualdj(root, mappings); lists = []
             if listsPath:
                 folder = Path(listsPath).resolve()
@@ -137,9 +153,9 @@ class Catalog:
                 if unresolved: notes.append(f'{unresolved} list references did not match database paths. Check the path mapping; no title-based matches were guessed.')
             else: notes.append('No companion lists folder selected. Database tracks and folder groups are available; VirtualDJ MyLists can be added by reimporting with the folder.')
         elif root.tag == 'DJ_PLAYLISTS': tracks,lists=parse_rekordbox(root,mappings)
-        else: raise ValueError('Choose a VirtualDJ database.xml or Rekordbox XML export. Serato, Engine and Pioneer binary databases are not supported yet.')
+        else: raise ValueError('Choose a DJ browser CSV, VirtualDJ database.xml or Rekordbox XML export. Serato, Engine and Pioneer binary databases are not supported yet.')
         if not tracks: raise ValueError('No tracks found. The existing library was kept.')
-        report={'source':file.name,'format':root.tag,'tracks':len(tracks),'lists':len(lists),'cues':sum(sum(c['type']=='cue' for c in t['cues']) for t in tracks),'unknownBpm':sum(t['bpm'] is None for t in tracks),'unknownKey':sum(not t['key'] for t in tracks),'notes':notes,'pathMappings':mappings,'mediaChecked':False}
+        report={'source':file.name,'format':'CSV' if is_csv else root.tag,'tracks':len(tracks),'lists':len(lists),'cues':sum(sum(c['type']=='cue' for c in t['cues']) for t in tracks),'unknownBpm':sum(t['bpm'] is None for t in tracks),'unknownKey':sum(not t['key'] for t in tracks),'notes':notes,'pathMappings':mappings,'mediaChecked':False}
         # Replace the application catalog atomically. Never write source files.
         with self.db:
             self.db.execute('DELETE FROM tracks'); self.db.execute('DELETE FROM collections')
@@ -156,12 +172,13 @@ class Catalog:
             raise ValueError('Project needs a name of 1–200 characters.')
         brief=workspace.get('brief')
         if not isinstance(brief,dict):raise ValueError('Project is missing its set brief.')
-        enums={'mode':['minutes','tracks'],'transition':['Blend','Short blend','Cut','Echo out','Unconstrained'],'explicitPolicy':['Any / unknown allowed','Clean only','Clean + unknown']}
+        enums={'mode':['all','minutes','tracks'],'transition':['Blend','Short blend','Cut','Echo out','Unconstrained'],'explicitPolicy':['Any / unknown allowed','Clean only','Clean + unknown']}
         for key,values in enums.items():
             if brief.get(key) not in values:raise ValueError('Invalid brief setting: '+key)
         for key,low,high in [('target',1,20000),('artistSpacing',0,1440)]:
             value=brief.get(key)
             if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value) or not low<=value<=high:raise ValueError('Invalid brief number: '+key)
+        validate_planning_preferences(brief)
         if not isinstance(brief.get('keyLock'),bool):raise ValueError('Invalid key-lock setting.')
         if not isinstance(brief.get('allowSemitoneShift'),bool):raise ValueError('Invalid half-step transition setting.')
         if not isinstance(brief.get('startTime'),str) or not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d',brief['startTime']):raise ValueError('Invalid set start time.')
@@ -187,6 +204,7 @@ class Catalog:
                     if type(edge.get(key)) not in [int,float] or not math.isfinite(edge[key]) or edge[key]<0:raise ValueError('Invalid transition numbers.')
                 value=edge.get('bpmChangePercent')
                 if value is not None and (type(value) not in [int,float] or not math.isfinite(value) or value<0):raise ValueError('Invalid BPM gap.')
+            if 'peak' in entry and not isinstance(entry['peak'],bool):raise ValueError('Invalid peak marker.')
             anchor=entry.get('anchor')
             if anchor is not None:
                 if not isinstance(anchor,dict) or anchor.get('kind') not in ['position','elapsed','clock','progress'] or not isinstance(anchor.get('value'),str):raise ValueError('Invalid anchor.')
@@ -214,7 +232,8 @@ class Catalog:
     def save_preferences(self, preferences):
         if not isinstance(preferences,dict) or not isinstance(preferences.get('showArtwork'),bool) or preferences.get('previewStart') not in ['middle','beginning'] or preferences.get('defaultExport') not in ['txt','m3u8','vdjfolder','json']:
             raise ValueError('Invalid application settings.')
-        clean={key:preferences[key] for key in PREFERENCES}
+        validate_planning_preferences(preferences)
+        clean={key:preferences.get(key,value) for key,value in PREFERENCES.items()}
         with self.db:self.db.execute("INSERT OR REPLACE INTO settings VALUES('preferences',?)",(json.dumps(clean),))
         return clean
 

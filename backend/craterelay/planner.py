@@ -7,7 +7,7 @@ the main idea is a greedy walk through a weighted graph:
     - if that choice gets stuck, we backtrack and try another one
 
 we calculate edges as we need them instead of storing every possible pair.
-this returns the first valid order it finds, not a guaranteed best order.
+a valid seed is improved with bounded whole-block moves. No global optimum is claimed.
 
 for the video, i would start at generate_plan to show the overall process,
 then go through the heap, constraint checks, and backtracking below.
@@ -118,7 +118,7 @@ def try_block(block, state, tracks, request):
             if request['fixedByTrack'][track_id] != slot:
                 return None
 
-        # elapsed is the start time of this song, using full song lengths.
+        # elapsed uses the service-normalized play-duration estimate.
         if track_id in request['timeAnchors']:
             target, tolerance = request['timeAnchors'][track_id]
             if abs(elapsed - target) > tolerance:
@@ -144,13 +144,21 @@ def try_block(block, state, tracks, request):
         edge['trackId'] = track_id
         edge['startSeconds'] = elapsed
         placements.append(edge)
-        elapsed += track['duration']  # next start uses the full song length
+        elapsed += track['duration']  # next estimated start
         previous = track
         previous_shift = edge['semitones']
 
         # the closer cannot have another song after it inside this block.
         if track_id == request['closer'] and offset != len(block) - 1:
             return None
+
+    # Do not spend limited candidate branches on a move that already misses
+    # an unplaced timed anchor. In particular, an expensive locked opener
+    # must remain discoverable even among many cheaper impossible openers.
+    for track_id, (target, tolerance) in request['timeAnchors'].items():
+        if track_id not in state['used'] and track_id not in block:
+            if elapsed > target + tolerance:
+                return None
 
     if request['mode'] == 'tracks':
         new_count = len(state['order']) + len(block)
@@ -361,21 +369,102 @@ def generate_plan(request):
             message = 'No valid set found within the greedy search limits. This does not prove one is impossible.'
         return {'status': status, 'message': message, 'stats': stats}
 
+    # Improve the complete seed rather than stopping at the first feasible
+    # walk. Every move is rechecked against the same hard rules, including
+    # timed anchors, spacing and chained transitions. Blocks stay indivisible.
+    block_by_first = {block[0]: block for block in request['blocks']}
+    chosen = []
+    index = 0
+    while index < len(result['order']):
+        block = block_by_first[result['order'][index]]
+        chosen.append(block)
+        index += len(block)
+    stats['improvements'] = 0
+    stats['optimizationChecks'] = 0
+    incumbent_cost = sum(step['cost'] for step in result['steps'])
+    max_checks = request.get('maxOptimizationChecks', 2000)
+
+    def evaluate(blocks):
+        state = initial
+        for block in blocks:
+            placements = try_block(block, state, tracks, request)
+            if placements is None:
+                return None
+            state = make_next_state(state, block, placements, tracks)
+        return state if goal_reached(state) else None
+
+    # Replacement can improve which optional songs make a count/time-limited
+    # set. Required songs and fixed chains are still checked by evaluate.
+    # Relocation escapes poor greedy choices, while swapping can improve an
+    # order whose intervening fixed slots make relocation impossible.
+    for _ in range(4):
+        improved = False
+        chosen_ids = {track_id for block in chosen for track_id in block}
+        for slot in range(len(chosen)):
+            if any(track_id in required for track_id in chosen[slot]):
+                continue
+            for block in request['blocks']:
+                if any(track_id in chosen_ids for track_id in block):
+                    continue
+                if stats['optimizationChecks'] >= max_checks or time.monotonic() >= deadline:
+                    break
+                candidate = chosen.copy()
+                candidate[slot] = block
+                stats['optimizationChecks'] += 1
+                trial = evaluate(candidate)
+                if trial is None:
+                    continue
+                cost = sum(step['cost'] for step in trial['steps'])
+                if cost < incumbent_cost - 0.00001:
+                    chosen, result, incumbent_cost = candidate, trial, cost
+                    chosen_ids = {track_id for part in chosen for track_id in part}
+                    stats['improvements'] += 1
+                    improved = True
+            if stats['optimizationChecks'] >= max_checks or time.monotonic() >= deadline:
+                break
+        for left in range(len(chosen)):
+            for right in range(len(chosen)):
+                if left == right:
+                    continue
+                for move in ('swap', 'relocate'):
+                    if stats['optimizationChecks'] >= max_checks or time.monotonic() >= deadline:
+                        break
+                    candidate = chosen.copy()
+                    if move == 'swap':
+                        candidate[left], candidate[right] = candidate[right], candidate[left]
+                    else:
+                        candidate.insert(right, candidate.pop(left))
+                    stats['optimizationChecks'] += 1
+                    trial = evaluate(candidate)
+                    if trial is None:
+                        continue
+                    cost = sum(step['cost'] for step in trial['steps'])
+                    if cost < incumbent_cost - 0.00001:
+                        chosen, result, incumbent_cost = candidate, trial, cost
+                        stats['improvements'] += 1
+                        improved = True
+                if stats['optimizationChecks'] >= max_checks or time.monotonic() >= deadline:
+                    break
+            if stats['optimizationChecks'] >= max_checks or time.monotonic() >= deadline:
+                break
+        if not improved or stats['optimizationChecks'] >= max_checks or time.monotonic() >= deadline:
+            break
+
     total_cost = 0
     for step in result['steps']:
         total_cost += step['cost']
 
     # a min-heap does not automatically make this dijkstra's algorithm.
     # we rank immediate choices, not shortest distances from a source.
-    # backtracking escapes dead ends; it does not compare every valid
-    # complete order. that is why optimal stays False even when we succeed.
+    # backtracking escapes dead ends and local moves compare valid orders,
+    # but this bounded search does not enumerate every possible order. that is why optimal stays False even when we succeed.
     return {
         'status': 'ok',
         'order': result['order'],
         'steps': result['steps'],
         'seconds': result['seconds'],
         'score': round(total_cost, 4),
-        'algorithm': 'greedy-min-heap-v1',
+        'algorithm': 'constrained-local-search-v2',
         'optimal': False,
         'stats': stats,
     }

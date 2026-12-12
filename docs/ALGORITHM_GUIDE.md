@@ -1,3 +1,5 @@
+> Historical walkthrough of the original greedy seed. The current open source planner adds bounded block relocation, swapping and optional-track replacement after finding a valid seed, plus adjustable scoring and play-fraction timing. See [ENGINE_CONTRACT.md](ENGINE_CONTRACT.md) for current behavior. The separate `final-project` branch preserves the coursework version.
+
 # Crate Relay algorithm walkthrough
 
 The main algorithm is in **`backend/craterelay/planner.py`**. Key-label cleanup is in **`backend/craterelay/parsing.py`**, and music-specific transition costs are in **`backend/craterelay/scoring.py`**. These files are independent of the app, database, and music-file importer. They use ordinary Python lists, dictionaries, sets, loops, and recursion. There is no AI service or optimization library involved.

@@ -1,5 +1,14 @@
-import { ArrowLeft, Database, Image, Headphones, Download } from "lucide-react";
+import {
+  ArrowLeft,
+  Database,
+  Image,
+  Headphones,
+  Download,
+  SlidersHorizontal,
+  Clock3,
+} from "lucide-react";
 import type { Preferences, Report } from "./types";
+import { defaultScoring } from "./types";
 export function SettingsPage({
   preferences,
   onChange,
@@ -20,6 +29,94 @@ export function SettingsPage({
         Back to set
       </button>
       <h1>Settings</h1>
+      <div className="settings-section">
+        <h2>
+          <SlidersHorizontal size={20} /> Transition priorities
+        </h2>
+        <p>
+          Choose what makes a good transition for you. Zero ignores a cost;
+          higher values give it more influence.
+        </p>
+        <div className="priority-presets" aria-label="Transition presets">
+          {[
+            { name: "Balanced", scoring: defaultScoring },
+            {
+              name: "Harmonic",
+              scoring: { tempoWeight: 1, keyWeight: 3, genreWeight: 0.5 },
+            },
+            {
+              name: "Tempo first",
+              scoring: { tempoWeight: 3, keyWeight: 1, genreWeight: 0.5 },
+            },
+            {
+              name: "Open format",
+              scoring: { tempoWeight: 1, keyWeight: 0.5, genreWeight: 0 },
+            },
+          ].map(({ name, scoring }) => (
+            <button
+              className="button"
+              key={name}
+              onClick={() => onChange({ ...preferences, scoring })}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+        {(
+          [
+            ["tempoWeight", "Tempo continuity"],
+            ["keyWeight", "Harmonic compatibility"],
+            ["genreWeight", "Genre continuity"],
+          ] as const
+        ).map(([key, label]) => (
+          <label className="priority-slider" key={key}>
+            <span>{label}</span>
+            <input
+              type="range"
+              min="0"
+              max="3"
+              step="0.25"
+              aria-label={label}
+              value={preferences.scoring[key]}
+              onChange={(e) =>
+                onChange({
+                  ...preferences,
+                  scoring: {
+                    ...preferences.scoring,
+                    [key]: Number(e.target.value),
+                  },
+                })
+              }
+            />
+            <output>{preferences.scoring[key].toFixed(2)}×</output>
+          </label>
+        ))}
+      </div>
+      <div className="settings-section">
+        <h2>
+          <Clock3 size={20} /> Your mixing pace
+        </h2>
+        <label>
+          Usually play each song
+          <select
+            aria-label="Usual song play length"
+            value={preferences.playFraction}
+            onChange={(e) =>
+              onChange({ ...preferences, playFraction: Number(e.target.value) })
+            }
+          >
+            <option value="0.25">Quick mixes · 25%</option>
+            <option value="0.5">Half a song · 50%</option>
+            <option value="0.75">Most of a song · 75%</option>
+            <option value="1">Full songs · 100%</option>
+          </select>
+        </label>
+        <p>
+          Estimates and timed anchors use this share of each song. Actual timing
+          depends on your cue points and transitions. Full song duration is
+          shown separately.
+        </p>
+      </div>
       <div className="settings-section">
         <h2>
           <Image size={20} />
@@ -92,7 +189,7 @@ export function SettingsPage({
             : "No library imported"}
         </p>
         <button className="button" onClick={onImport}>
-          Import a database
+          Import a library
         </button>
         {report?.notes.map((note, i) => (
           <p className="notice" key={i}>

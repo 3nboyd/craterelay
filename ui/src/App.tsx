@@ -76,6 +76,10 @@ export function App() {
   const [generating, setGenerating] = useState(false);
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
+  const preferenceQueue = useRef(Promise.resolve());
+  const preferenceRevision = useRef(0);
+  const playFraction = workspace.brief.playFraction ?? preferences.playFraction;
+  const scoring = workspace.brief.scoring ?? preferences.scoring;
   const [history, setHistory] = useState<Workspace[]>([]),
     [exportFormat, setExportFormat] = useState("txt");
   const saveQueue = useRef(Promise.resolve()),
@@ -113,9 +117,19 @@ export function App() {
       .then((data) => {
         if (!canceled) {
           setLibrary(data);
-          setPreferences(data.preferences || defaultPreferences);
+          setPreferences({
+            ...defaultPreferences,
+            ...data.preferences,
+            scoring: {
+              ...defaultPreferences.scoring,
+              ...data.preferences?.scoring,
+            },
+          });
           setExportFormat(data.preferences?.defaultExport || "txt");
-          setWorkspace(data.workspace || emptyWorkspace());
+          setWorkspace(
+            data.workspace ||
+              emptyWorkspace({ ...defaultPreferences, ...data.preferences }),
+          );
           setSaveState("Saved locally");
           setReady(true);
         }
@@ -378,16 +392,34 @@ export function App() {
       });
     }
   }
-  async function updatePreferences(value: Preferences) {
-    const previous = preferences;
+  function updatePreferences(value: Preferences) {
+    const revision = ++preferenceRevision.current;
     setPreferences(value);
     setExportFormat(value.defaultExport);
-    try {
-      if (window.crate) await window.crate.preferences(value);
-    } catch (error) {
-      setPreferences(previous);
-      notify(err(error));
+    if (value.playFraction !== playFraction || value.scoring !== scoring) {
+      change((current) => ({
+        ...current,
+        brief: {
+          ...current.brief,
+          scoring: value.scoring,
+          playFraction: value.playFraction,
+        },
+      }));
     }
+    preferenceQueue.current = preferenceQueue.current
+      .catch(() => {})
+      .then(async () => {
+        if (revision !== preferenceRevision.current || !window.crate) return;
+        try {
+          await window.crate.preferences(value);
+        } catch (error) {
+          if (revision === preferenceRevision.current) {
+            notify(
+              `Preferences changed locally but could not be saved: ${err(error)}`,
+            );
+          }
+        }
+      });
   }
   function trackRow(t: Track, showFolder = false) {
     return (
@@ -415,7 +447,7 @@ export function App() {
   let total = 0,
     unknownDuration = 0;
   workspace.draft.forEach((e) => {
-    elapsed.push(total);
+    elapsed.push(total * playFraction);
     const d = byId.get(e.trackId)?.duration;
     if (d) total += d;
     else unknownDuration++;
@@ -437,7 +469,7 @@ export function App() {
       engine: { implemented: false, version: null },
     });
     setWorkspace({
-      ...emptyWorkspace(),
+      ...emptyWorkspace(preferences),
       name: "Night drive · demo",
       selectedIds: demoTracks.map((t) => t.id),
       draft: demoTracks.slice(0, 5).map((t, i) => ({
@@ -458,13 +490,16 @@ export function App() {
     if (!window.crate) {
       setDemo(false);
       setLibrary({ ...library, tracks: [], collections: [] });
-      setWorkspace(emptyWorkspace());
+      setWorkspace(emptyWorkspace(preferences));
       return;
     }
     try {
       const data = await window.crate.load();
       setLibrary(data);
-      setWorkspace(data.workspace || emptyWorkspace());
+      setWorkspace(
+        data.workspace ||
+          emptyWorkspace({ ...defaultPreferences, ...data.preferences }),
+      );
       setDemo(false);
       setHistory([]);
       setScope("all");
@@ -484,7 +519,10 @@ export function App() {
     setGenerating(true);
     try {
       const result = await window.crate.generate({
-        workspace: snapshot,
+        workspace: {
+          ...snapshot,
+          brief: { ...snapshot.brief, scoring, playFraction },
+        },
         poolIds,
       });
       if (workspaceRef.current !== snapshot) {
@@ -503,6 +541,7 @@ export function App() {
       player.stop();
       change({
         ...snapshot,
+        brief: { ...snapshot.brief, scoring, playFraction },
         draft: result.entries,
         plan: {
           algorithm: result.algorithm!,
@@ -707,7 +746,7 @@ export function App() {
         </div>
         {view === "settings" ? (
           <SettingsPage
-            preferences={preferences}
+            preferences={{ ...preferences, scoring, playFraction }}
             onChange={updatePreferences}
             onBack={() => setView("workspace")}
             report={library.report}
@@ -954,6 +993,13 @@ export function App() {
                   </div>
                 </div>
                 <div className="set-summary">
+                  <span title="Based on your mixing pace in Settings">
+                    <Clock3 size={13} />≈ {duration(total * playFraction)}
+                    <small>
+                      estimated set · {Math.round(playFraction * 100)}% pace
+                      {unknownDuration ? " · incomplete" : ""}
+                    </small>
+                  </span>
                   <span>
                     <Clock3 size={13} />
                     {duration(total)}{" "}
@@ -993,11 +1039,17 @@ export function App() {
                         ? `${excludedInSet} excluded tracks in set`
                         : workspace.draft.length
                           ? workspace.plan
-                            ? `Greedy draft · cost ${workspace.plan.score.toFixed(2)}`
+                            ? `Optimized draft · cost ${workspace.plan.score.toFixed(2)}`
                             : "Manual order"
                           : "Ready for your first track"}
                   </span>
-                  <span>{workspace.brief.transition}</span>
+                  <button
+                    className="set-preferences-link"
+                    onClick={() => setView("settings")}
+                    title="Adjust transition priorities and mixing pace"
+                  >
+                    <Settings size={13} /> Priorities & pace
+                  </button>
                 </div>
                 {workspace.plan && (
                   <details className="plan-details">
@@ -1022,6 +1074,18 @@ export function App() {
                               · cost {entry.transitionInfo?.cost.toFixed(2)}
                             </span>
                           )}
+                          {index > 0 && entry.transitionInfo && (
+                            <span>
+                              Weighted costs: tempo{" "}
+                              {entry.transitionInfo.tempoCost.toFixed(2)}
+                              {" · "}key{" "}
+                              {entry.transitionInfo.keyCost.toFixed(2)}
+                              {" · "}genre{" "}
+                              {entry.transitionInfo.genreCost.toFixed(2)}
+                              {Boolean(entry.semitones) &&
+                                ` · key shift ${(Math.abs(entry.semitones!) * 0.5).toFixed(2)}`}
+                            </span>
+                          )}
                           {Boolean(entry.semitones) && (
                             <span>
                               Controller key shift:{" "}
@@ -1036,6 +1100,15 @@ export function App() {
                       {workspace.plan.stats.states} states ·{" "}
                       {workspace.plan.stats.edgesScored} scored candidate edges
                       · {workspace.plan.stats.backtracks} backtracks
+                      {workspace.plan.stats.optimizationChecks !==
+                        undefined && (
+                        <>
+                          {" "}
+                          · {workspace.plan.stats.improvements ?? 0}{" "}
+                          improvements from{" "}
+                          {workspace.plan.stats.optimizationChecks} checks
+                        </>
+                      )}
                     </p>
                   </details>
                 )}
@@ -1046,7 +1119,7 @@ export function App() {
                   </div>
                   <button
                     className="button engine-button"
-                    title="Generate a greedy draft from your selected pool or current source"
+                    title="Optimize the selected tracks or current source while keeping anchors and locks"
                     disabled={generating}
                     onClick={generate}
                   >
@@ -1068,9 +1141,9 @@ export function App() {
           <span>
             {demo
               ? "DEMO DATA · NO AUDIO"
-              : `${library.report?.format === "VirtualDJ_Database" ? "VIRTUALDJ" : library.report?.format === "DJ_PLAYLISTS" ? "REKORDBOX" : "NO LIBRARY"} · SOURCES READ ONLY`}
+              : `${library.report?.format === "VirtualDJ_Database" ? "VIRTUALDJ" : library.report?.format === "DJ_PLAYLISTS" ? "REKORDBOX" : library.report ? "CSV LIBRARY" : "NO LIBRARY"} · SOURCES READ ONLY`}
           </span>
-          <span>CRATE RELAY / 0.1</span>
+          <span>CRATE RELAY / 0.3</span>
         </div>
       </main>
       {toast && (
@@ -1094,7 +1167,7 @@ export function App() {
             player.stop();
             clearArtworkCache();
             setLibrary(data);
-            setWorkspace(emptyWorkspace());
+            setWorkspace(emptyWorkspace(preferences));
             setDemo(false);
             setHistory([]);
             setScope("all");
@@ -1235,7 +1308,7 @@ export function App() {
               <p className="muted">
                 {demo
                   ? "You are exploring fictional demo tracks."
-                  : "Import a database to see its health report."}
+                  : "Import a library to see its health report."}
               </p>
             )}
           </div>
@@ -1257,9 +1330,9 @@ export function App() {
               <li>
                 <strong>Bring in the whole collection.</strong>
                 <p>
-                  Import VirtualDJ database.xml with optional MyLists, or a
-                  Rekordbox XML export. Binary Serato, Engine and Pioneer
-                  readers come later.
+                  Import a VirtualDJ browser CSV, VirtualDJ database.xml with
+                  optional MyLists, or a Rekordbox XML export. Include BPM, key
+                  and file paths in CSV exports.
                 </p>
               </li>
               <li>
@@ -1273,14 +1346,19 @@ export function App() {
                 <strong>Build your set.</strong>
                 <p>
                   Add tracks, drag to reorder, or use Alt + left/right arrow
-                  keys. Lock positions or adjacent pairs and pin timed moments.
+                  keys. Pin a track to keep its slot, mark a peak moment, or
+                  lock a pair to keep two tracks together. Click a pinned label
+                  to edit its time.
                 </p>
               </li>
               <li>
                 <strong>Make the brief yours.</strong>
                 <p>
-                  Choose a set length, pin tracks and set transition
-                  preferences.
+                  Arrange all selected tracks without a time target, or choose a
+                  track count or estimated minutes. Settings lets you balance
+                  tempo, key and genre costs and choose how much of each song
+                  you normally play. Generate keeps your anchors and locks; Undo
+                  restores your previous set.
                 </p>
               </li>
               <li>

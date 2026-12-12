@@ -3086,3 +3086,95 @@ input[type="checkbox"]:checked:after {
 .graph-metadata {
   gap: 8px;
 }
+
+/* Direct set controls and personal mixing preferences. */
+.graph-guide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px 17px;
+  padding: 10px 15px;
+  border-bottom: 1px solid #354138;
+  font-size: 11px;
+  color: #a7b89d;
+}
+.graph-guide span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.graph-guide span:last-child {
+  margin-left: auto;
+  color: #91a0a8;
+}
+.graph-card.peak-card {
+  border-color: #e8b46c;
+  background: #343024;
+}
+.peak-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: 1px solid #716344;
+  border-radius: 4px;
+  padding: 6px 5px;
+  color: #d9c3a0;
+  font-size: 11px;
+}
+.graph-actions .peak-track.enabled {
+  background: #e8b46c;
+  color: #302415 !important;
+  border-color: #e8b46c;
+}
+.graph-actions {
+  gap: 2px;
+}
+.graph-actions .pin-track {
+  padding: 6px 5px;
+}
+.set-summary {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.set-summary > span:last-child {
+  margin-left: auto;
+}
+.set-preferences-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #c4daab;
+  font-size: 12px;
+}
+.priority-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 15px 0 22px;
+}
+.settings-section .priority-slider {
+  display: grid;
+  grid-template-columns: 1fr minmax(90px, 180px) 46px;
+  margin: 17px 0;
+}
+.priority-slider input {
+  width: 100%;
+  accent-color: #cafa72;
+}
+.priority-slider output {
+  text-align: right;
+  font-size: 13px;
+  color: #cafa72;
+}
+@media (max-width: 650px) {
+  .settings-section label {
+    flex-wrap: wrap;
+  }
+  .settings-section .priority-slider {
+    grid-template-columns: 1fr 90px 40px;
+    font-size: 13px;
+  }
+  .settings-section select {
+    min-width: 170px;
+    max-width: 100%;
+  }
+}

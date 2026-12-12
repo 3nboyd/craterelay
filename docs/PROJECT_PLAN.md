@@ -1,52 +1,31 @@
-# Crate Relay — current product plan
+# Crate Relay — current scope
 
-Updated November 30, 2026. This document supersedes the archived research plan.
+Updated December 12, 2026. This document supersedes the archived research proposal. The `full-software` branch is for ongoing open source development; `final-project` remains the completed coursework version.
 
 ## Product
 
-A downloadable, local desktop app for macOS and Windows that imports a DJ library, helps the DJ choose a pool of tracks and arrange a set, and exports a playlist or simple numbered text list. The application does not edit vendor databases or music tags.
+A local desktop tool for choosing tracks, arranging a set around DJ-selected moments, and exporting new playlist files. It does not modify vendor databases or audio tags, render mixes, or require accounts or uploads.
 
-Energy scoring, energy curves, and energy analysis are removed from the product scope. The set view visualizes actual BPM and key. Absolute minimum/maximum BPM constraints are removed from the brief.
+## Current workflow
 
-## User workflow
+1. Import a populated VirtualDJ CSV, VirtualDJ XML with optional MyLists, or Rekordbox XML.
+2. Browse lists/folders, search, filter and choose a pool.
+3. Arrange all eligible selected tracks by default, or choose an optional exact count/estimated duration.
+4. Pin tracks, edit position/elapsed/clock/progress anchors, mark manual peak moments and lock positions or adjacent pairs directly on the BPM graph.
+5. Set tempo/key/genre priorities and usual play fraction in Settings.
+6. Generate an explainable draft; review costs, reorder, preview local audio, and undo as needed.
+7. Export numbered text, M3U8, VirtualDJ list or project JSON. Save/reopen project copies.
 
-1. Import a supported full database file, with a companion lists folder when that format needs one.
-2. Browse lists or music folders. Select all in a view, deselect, or pick individual tracks.
-3. Search in the current source. Matching tracks elsewhere appear in a separate Other folders group inside the same results box.
-4. Add tracks to the set graph. Horizontal position is the manual running order; vertical position is BPM. Unknown BPM stays in a separate lane.
-5. Pin a library result or graph card to create a position anchor in one click. Edit elapsed-time, clock-time or progress anchors inline. Lock positions or adjacent pairs as needed.
-6. Edit set length, start time, transition style and the half-step key-shift preference directly above the graph. Artist spacing, explicitness and controller key lock are secondary rules in an inline disclosure.
-7. Preview local audio from the middle, inspect cues and source metadata, then reorder or replace tracks manually.
-8. Export a new M3U8, VirtualDJ list, project JSON or numbered UTF-8 text file.
+## Implementation
 
-Album covers are read from embedded audio artwork when available. Their absence does not block browsing or planning. No online artwork lookup is performed. The settings gear opens a page for artwork visibility, preview start position, default export format and library information.
+Electron owns native dialogs, sandboxed IPC, media streaming and new-file writes. React owns the workspace and direct editing controls. Python owns read-only adapters, local SQLite, project compatibility and planning.
 
-## Implementation boundaries
+The planner builds a valid heap-ranked seed with bounded backtracking, then improves it through block moves and optional replacement. A separate service validates successful output. See ENGINE_CONTRACT.md for constraints, limits and estimation assumptions.
 
-- **Electron main:** native dialogs, isolated IPC, Python lifecycle, controlled audio streaming, new-file export and artwork thumbnails.
-- **React/TypeScript:** dark interface, source selection/search, manual BPM graph, inline anchors/brief, settings and preview controls.
-- **Python services:** read-only adapters, provenance/raw fields, application SQLite, project validation/migration, embedded-artwork reading and export serialization.
-- **Python algorithm:** the class-level greedy core in `planner.py` implements transition costs, heap-based candidate selection, required/locked/timed constraints and bounded backtracking. The application adapter remains separate. It returns the first feasible modeled draft, without an optimality guarantee.
+The graph displays BPM and manual order. A peak is a DJ-selected moment; no energy score is derived from BPM. Full duration and estimated performance duration are displayed separately.
 
-The visual set graph draws the manual order. It is not a candidate-transition graph or an optimization result.
+## Remaining scope
 
-## Data and compatibility
+Audio-derived energy, cue/overlap-aware timing, automatic audio transitions, multiple diverse plans, format-specific binary adapters and exact optimality are not implemented. They should not be advertised as current features. Contributor fixtures and reproducible isolated checks are required for new adapters and planner rules.
 
-VirtualDJ XML and companion MyLists are supported. Rekordbox XML collection/list reading is supported with synthetic fixture coverage. Serato, Engine and Pioneer binary readers remain future work; backed-up files are not automatically supported formats.
-
-Store raw and normalized BPM/key, duration, source paths, lists, cues/loops and other supplied tags. Preserve unknowns. Explicit root mappings and exact relative paths can resolve moved-drive media; do not merge tracks by title.
-
-The app stores its own catalog in per-user application data. Private USB snapshots and music are excluded from packages. Project JSON version 2 preserves the brief, selected pool, ordered entries, anchors and locks. Version 1 projects migrate without losing these selections or anchors; retired fields are dropped.
-
-The half-step checkbox records `allowSemitoneShift`: the future engine may consider controller key shifts of ±1 semitone. It is distinct from half/double-time tempo matching and does not transpose audio previews or automatically change a track's displayed key.
-
-## Next steps
-
-1. Review direct graph and anchor editing with the owner.
-2. Review and understand the implemented class-level core with ALGORITHM_GUIDE.md and its tests.
-3. Keep independent output validation for IDs, anchors, locks, time/artist/count constraints and exclusions. This validation is implemented.
-4. Add richer progress/cancel, alternative plans and repair later. Single-result generation and transition explanations are implemented.
-5. Extend read-only vendor/version adapters and clean up stale source/path references.
-6. Build and exercise the Windows installer on Windows, then complete signing/notarization and clean-machine installation checks for public distribution.
-
-The Mac app is currently the locally verified preview. The Windows build configuration is present but Windows execution is unverified. No public release or publication is authorized by this plan alone.
+Cross-platform source/build configuration is present. Windows execution, Intel Mac installation, signing/notarization and clean-machine verification require their own platform evidence before stable binary release claims.

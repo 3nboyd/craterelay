@@ -11,29 +11,32 @@ export function BriefControls({
   return (
     <section className="inline-brief" aria-label="Set brief">
       <label className="brief-target">
-        <span>Set length</span>
+        <span>Arrange</span>
         <div>
-          <input
-            aria-label="Target"
-            type="number"
-            min="1"
-            max="20000"
-            value={brief.target}
-            onChange={(e) =>
-              set(
-                "target",
-                Math.min(20000, Math.max(1, Number(e.target.value))),
-              )
-            }
-          />
           <select
             aria-label="Plan by"
             value={brief.mode}
             onChange={(e) => set("mode", e.target.value as Brief["mode"])}
           >
-            <option value="minutes">minutes</option>
-            <option value="tracks">tracks</option>
+            <option value="all">All selected tracks</option>
+            <option value="tracks">Track count</option>
+            <option value="minutes">Estimated minutes</option>
           </select>
+          {brief.mode !== "all" && (
+            <input
+              aria-label="Target"
+              type="number"
+              min="1"
+              max="20000"
+              value={brief.target}
+              onChange={(e) =>
+                set(
+                  "target",
+                  Math.min(20000, Math.max(1, Number(e.target.value))),
+                )
+              }
+            />
+          )}
         </div>
       </label>
       <label>

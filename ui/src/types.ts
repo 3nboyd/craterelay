@@ -55,7 +55,13 @@ export type PlanSummary = {
   score: number;
   seconds: number;
   notes: string[];
-  stats: { states: number; edgesScored: number; backtracks: number };
+  stats: {
+    states: number;
+    edgesScored: number;
+    backtracks: number;
+    improvements?: number;
+    optimizationChecks?: number;
+  };
 };
 export type PlanResult = {
   status: "ok" | "no_solution" | "search_limit";
@@ -65,7 +71,13 @@ export type PlanResult = {
   algorithm?: string;
   score?: number;
   seconds?: number;
-  stats: { states: number; edgesScored: number; backtracks: number };
+  stats: {
+    states: number;
+    edgesScored: number;
+    backtracks: number;
+    improvements?: number;
+    optimizationChecks?: number;
+  };
 };
 export type Entry = {
   trackId: string;
@@ -75,9 +87,10 @@ export type Entry = {
   locked: boolean;
   transitionLocked: boolean;
   anchor?: Anchor;
+  peak?: boolean;
 };
 export type Brief = {
-  mode: "minutes" | "tracks";
+  mode: "all" | "minutes" | "tracks";
   target: number;
   startTime: string;
   transition: string;
@@ -85,14 +98,30 @@ export type Brief = {
   explicitPolicy: string;
   keyLock: boolean;
   allowSemitoneShift: boolean;
+  scoring?: TransitionScoring;
+  playFraction?: number;
+};
+export type TransitionScoring = {
+  tempoWeight: number;
+  keyWeight: number;
+  genreWeight: number;
+};
+export const defaultScoring: TransitionScoring = {
+  tempoWeight: 1,
+  keyWeight: 1,
+  genreWeight: 1,
 };
 export type Preferences = {
   showArtwork: boolean;
+  scoring: TransitionScoring;
+  playFraction: number;
   previewStart: "middle" | "beginning";
   defaultExport: "txt" | "m3u8" | "vdjfolder" | "json";
 };
 export const defaultPreferences: Preferences = {
   showArtwork: true,
+  scoring: defaultScoring,
+  playFraction: 0.75,
   previewStart: "middle",
   defaultExport: "txt",
 };
@@ -164,7 +193,9 @@ declare global {
     crate?: Bridge;
   }
 }
-export const emptyWorkspace = (): Workspace => ({
+export const emptyWorkspace = (
+  preferences: Preferences = defaultPreferences,
+): Workspace => ({
   version: 2,
   name: "Untitled set",
   draft: [],
@@ -172,7 +203,7 @@ export const emptyWorkspace = (): Workspace => ({
   mustPlay: [],
   banned: [],
   brief: {
-    mode: "minutes",
+    mode: "all",
     target: 90,
     startTime: "21:00",
     transition: "Blend",
@@ -180,6 +211,8 @@ export const emptyWorkspace = (): Workspace => ({
     explicitPolicy: "Any / unknown allowed",
     keyLock: true,
     allowSemitoneShift: false,
+    scoring: { ...preferences.scoring },
+    playFraction: preferences.playFraction,
   },
 });
 export const duration = (seconds: number | null) =>
