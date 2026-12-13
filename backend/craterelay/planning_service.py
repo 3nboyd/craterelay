@@ -6,11 +6,6 @@ from .planner import generate_plan
 MAX_TRACKS = 100
 
 
-def clock_seconds(value):
-    hours, minutes = value.split(':')
-    return int(hours) * 3600 + int(minutes) * 60
-
-
 def artist_names(value):
     parts = re.split(r'[;,]|\s+(?:feat\.?|ft\.?)\s+', value.casefold())
     return sorted(set(part.strip() for part in parts if part.strip()))
@@ -22,18 +17,11 @@ def make_request(catalog, workspace, pool_ids):
     if not isinstance(pool_ids, list) or any(not isinstance(t, str) or t not in all_tracks for t in pool_ids):
         raise ValueError('The candidate pool contains unknown tracks.')
     brief = workspace['brief']
-    mode = brief['mode']
-    target_count = int(brief['target'])
     play_fraction = brief.get('playFraction',1.0)
-    if mode == 'tracks' and (target_count != brief['target'] or target_count > MAX_TRACKS):
-        raise ValueError('Choose a whole-number track count from 1 to 100 for this version.')
-    target_seconds = brief['target'] * 60
-    tolerance = min(60.0, target_seconds * 0.05)
     required = set(workspace['mustPlay'])
     banned = set(workspace['banned'])
     fixed = {}
     time_anchors = {}
-    closer = None
     progress_anchors = {}
     chains = []
     draft = workspace['draft']
@@ -70,20 +58,9 @@ def make_request(catalog, workspace, pool_ids):
             fix(int(float(value)) - 1, track_id)
         elif kind == 'elapsed':
             minutes, seconds = value.split(':')
-            time_anchors[track_id] = (int(minutes) * 60 + int(seconds), 1.0)
-        elif kind == 'clock':
-            seconds = (clock_seconds(value) - clock_seconds(brief['startTime'])) % 86400
-            time_anchors[track_id] = (seconds, 30.0)
-        elif mode in ('tracks','all'):
-            progress_anchors[track_id] = float(value)
-        elif float(value) == 0:
-            fix(0, track_id)
-        elif float(value) == 100:
-            if closer and closer != track_id:
-                raise ValueError('Only one track can be the closer.')
-            closer = track_id
+            time_anchors[track_id] = (int(minutes) * 60 + int(seconds), anchor.get('toleranceSeconds',1.0))
         else:
-            time_anchors[track_id] = (target_seconds * float(value) / 100, 30.0)
+            progress_anchors[track_id] = float(value)
     if required.intersection(banned):
         raise ValueError('An excluded track is also required, pinned, or part of a locked pair. Resolve that conflict first.')
     pool = list(dict.fromkeys(pool_ids + sorted(required)))
@@ -116,33 +93,17 @@ def make_request(catalog, workspace, pool_ids):
                        'fullDuration': float(track['duration']),
                        'bpm': bpm, 'key': track.get('key', '')})
     available = {track['id'] for track in tracks}
-    if mode == 'all':
-        target_count = len(available)
-        if target_count > MAX_TRACKS:
-            raise ValueError('Arrange all supports up to 100 tracks. Select a smaller pool or use a track-count target.')
-        if not target_count:
-            raise ValueError('No eligible tracks remain in this pool.')
+    target_count = len(available)
+    if target_count > MAX_TRACKS:
+        raise ValueError('Arrange all supports up to 100 tracks. Select a smaller pool.')
+    if not target_count:
+        raise ValueError('No eligible tracks remain in this pool.')
     for track_id, progress in progress_anchors.items():
         fix(round((target_count - 1) * progress / 100), track_id)
     if not required.issubset(available):
         raise ValueError('A required track is missing from the eligible pool.')
-    if mode in ('tracks','all') and target_count > len(available):
-        raise ValueError(f'The target needs {target_count} different tracks, but only {len(available)} are eligible.')
-    if mode in ('tracks','all') and len(required) > target_count:
-        raise ValueError('The target has fewer slots than the required tracks.')
-    limit = MAX_TRACKS
-    if mode in ('tracks','all'):
-        limit = target_count
-    if any(slot < 0 or slot >= limit for slot in fixed):
-        raise ValueError('A fixed slot is beyond the target track count or the 100-track limit.')
-    if mode == 'minutes' and sum(t['duration'] for t in tracks) < target_seconds - tolerance:
-        raise ValueError('The eligible pool is too short for that duration. Add tracks or shorten the set.')
-    if mode == 'minutes' and sum(t['duration'] for t in tracks if t['id'] in required) > target_seconds + tolerance:
-        raise ValueError('The required tracks alone exceed the target duration.')
-    if mode == 'minutes':
-        longest = sorted((t['duration'] for t in tracks), reverse=True)[:MAX_TRACKS]
-        if sum(longest) < target_seconds - tolerance:
-            raise ValueError('This duration needs more than 100 tracks; shorten it for this version.')
+    if any(slot < 0 or slot >= target_count for slot in fixed):
+        raise ValueError('A fixed slot is beyond the eligible pool size. Add tracks or unpin that position.')
     in_chain = {track_id for chain in chains for track_id in chain}
     blocks = list(chains)
     for track in tracks:
@@ -150,12 +111,12 @@ def make_request(catalog, workspace, pool_ids):
             blocks.append([track['id']])
     return workspace, {'tracks': tracks, 'blocks': blocks, 'required': sorted(required),
                        'fixed': fixed, 'fixedByTrack': {track_id: slot for slot, track_id in fixed.items()},
-                       'timeAnchors': time_anchors, 'closer': closer, 'mode': 'tracks' if mode == 'all' else mode,
-                       'targetCount': target_count, 'targetSeconds': target_seconds,
-                       'durationTolerance': tolerance, 'maxTracks': limit,
+                       'timeAnchors': time_anchors, 'closer': None, 'mode': 'tracks',
+                       'targetCount': target_count, 'targetSeconds': 0,
+                       'durationTolerance': 0, 'maxTracks': target_count,
                        'artistSpacingSeconds': brief['artistSpacing'] * 60,
                        'allowSemitoneShift': brief['allowSemitoneShift'],
-                       'transition': brief['transition'], 'scoring': brief.get('scoring',{}),
+                       'scoring': brief.get('scoring',{}),
                        'playFraction': play_fraction,
                        'sections': {e['trackId']:e['section'] for e in draft if e.get('section')}}, skipped
 
@@ -166,12 +127,10 @@ def generate_for_workspace(catalog, workspace, pool_ids):
     result['notes'] = []
     result['notes'].append('Bounded constraint search with local improvement; not a proven global optimum.')
     result['notes'].append(f"Timing estimates {request['playFraction']:.0%} of each song; live mixes, cue points and overlap will vary.")
-    if request['mode'] == 'minutes':
-        result['notes'].append(f"Duration tolerance: ±{request['durationTolerance']:g} seconds.")
     if request['sections']:
         result['notes'].append('Start/middle/end are soft preferences for thirds of the set; exact anchors and locks take priority.')
     if request['timeAnchors']:
-        result['notes'].append('Elapsed anchors: ±1 second. Clock/progress anchors: ±30 seconds.')
+        result['notes'].append('Elapsed anchors default to ±1 second; migrated clock/duration-progress anchors retain ±30 seconds.')
     if not workspace['brief']['keyLock']:
         result['notes'].append('Key scores use tagged keys; pitch changes caused by tempo adjustment without key lock are not modeled.')
     for reason, count in skipped.items():

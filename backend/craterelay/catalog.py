@@ -172,16 +172,15 @@ class Catalog:
             raise ValueError('Project needs a name of 1–200 characters.')
         brief=workspace.get('brief')
         if not isinstance(brief,dict):raise ValueError('Project is missing its set brief.')
-        enums={'mode':['all','minutes','tracks'],'transition':['Blend','Short blend','Cut','Echo out','Unconstrained'],'explicitPolicy':['Any / unknown allowed','Clean only','Clean + unknown']}
+        enums={'mode':['all'],'explicitPolicy':['Any / unknown allowed','Clean only','Clean + unknown']}
         for key,values in enums.items():
             if brief.get(key) not in values:raise ValueError('Invalid brief setting: '+key)
-        for key,low,high in [('target',1,20000),('artistSpacing',0,1440)]:
+        for key,low,high in [('artistSpacing',0,1440)]:
             value=brief.get(key)
             if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value) or not low<=value<=high:raise ValueError('Invalid brief number: '+key)
         validate_planning_preferences(brief)
         if not isinstance(brief.get('keyLock'),bool):raise ValueError('Invalid key-lock setting.')
         if not isinstance(brief.get('allowSemitoneShift'),bool):raise ValueError('Invalid half-step transition setting.')
-        if not isinstance(brief.get('startTime'),str) or not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d',brief['startTime']):raise ValueError('Invalid set start time.')
         if workspace.get('plan') is not None:
             plan=workspace['plan']
             if not isinstance(plan,dict) or not isinstance(plan.get('algorithm'),str):raise ValueError('Invalid plan summary.')
@@ -211,12 +210,14 @@ class Catalog:
                     if type(value) not in [int,float] or not math.isfinite(value) or value<0:raise ValueError('Invalid transition cost component.')
             anchor=entry.get('anchor')
             if anchor is not None:
-                if not isinstance(anchor,dict) or anchor.get('kind') not in ['position','elapsed','clock','progress'] or not isinstance(anchor.get('value'),str):raise ValueError('Invalid anchor.')
+                if not isinstance(anchor,dict) or anchor.get('kind') not in ['position','elapsed','progress'] or not isinstance(anchor.get('value'),str):raise ValueError('Invalid anchor.')
                 kind,value=anchor['kind'],anchor['value']
                 if kind=='position' and number(value)!=i+1:raise ValueError('Position anchor does not match its slot.')
                 if kind=='progress' and (number(value) is None or not 0<=number(value)<=100):raise ValueError('Invalid progress anchor.')
                 if kind=='elapsed' and not re.fullmatch(r'\d+:[0-5]\d',value):raise ValueError('Invalid elapsed anchor.')
-                if kind=='clock' and not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d',value):raise ValueError('Invalid clock anchor.')
+                if 'toleranceSeconds' in anchor:
+                    tolerance=anchor['toleranceSeconds']
+                    if kind!='elapsed' or type(tolerance) not in [int,float] or not math.isfinite(tolerance) or not 0<=tolerance<=30:raise ValueError('Invalid elapsed anchor tolerance.')
         ids=[entry.get('trackId') for entry in draft]
         if len(set(ids))!=len(ids):raise ValueError('A set cannot contain duplicate tracks.')
         if any(tid not in known for tid in ids):raise ValueError('Project refers to tracks missing from this library. Import its original library first.')

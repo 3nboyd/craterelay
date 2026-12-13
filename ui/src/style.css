@@ -3259,3 +3259,24 @@ input[type="checkbox"]:checked:after {
     font-size: 12px;
   }
 }
+
+.advanced-planning > summary {
+  cursor: pointer;
+  font-family: BarlowCondensed, sans-serif;
+  font-size: 24px;
+  color: #c9d9c0;
+}
+.advanced-planning > label {
+  margin: 18px 0;
+}
+.advanced-planning input[type="number"] {
+  width: 90px;
+  padding: 9px 12px;
+  color: #dfeaf5;
+  border: 1px solid #465768;
+  background: #28323c;
+  border-radius: 5px;
+}
+.advanced-content {
+  margin: 22px 0;
+}

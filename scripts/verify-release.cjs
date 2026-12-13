@@ -183,16 +183,23 @@ let app;
   );
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.locator(".graph-card")).toHaveCount(8);
+  await expect(page.locator(".inline-brief")).toHaveCount(0);
+  await expect(page.getByLabel("Start time", { exact: true })).toHaveCount(0);
+  await expect(
+    page.getByLabel("Transition style", { exact: true }),
+  ).toHaveCount(0);
+  await expect(page.getByLabel("Target", { exact: true })).toHaveCount(0);
+  await page.locator(".graph-name").first().click();
   await page
-    .getByRole("combobox", { name: "Plan by", exact: true })
-    .selectOption("tracks");
-  await page.getByLabel("Target", { exact: true }).fill("100");
+    .getByRole("button", { name: "Exclude from planning", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
   await page.getByRole("button", { name: "Generate", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("only 8");
+  await expect(page.getByRole("status")).toContainText("excluded");
   await expect(page.locator(".graph-card")).toHaveCount(8);
-  await page
-    .getByRole("combobox", { name: "Plan by", exact: true })
-    .selectOption("all");
+  await page.locator(".graph-name").first().click();
+  await page.getByRole("button", { name: "Excluded", exact: true }).click();
+  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
   await page.getByRole("button", { name: "Generate", exact: true }).click();
   await expect(page.locator(".plan-details")).toBeVisible();
   await expect(page.getByText("Saved locally", { exact: true })).toBeVisible();
@@ -261,6 +268,11 @@ let app;
       })
       .click();
     await expect(page.getByRole("status")).toContainText("Exported");
+    await expect
+      .poll(async () =>
+        (await fs.readdir(base)).some((f) => f.endsWith("." + format)),
+      )
+      .toBe(true);
     const filename = (await fs.readdir(base)).find((f) =>
       f.endsWith("." + format),
     );

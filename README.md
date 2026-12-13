@@ -9,7 +9,7 @@ No account, uploads, subscriptions, or cloud service. Your music and DJ database
 ## Build a set
 
 1. Import a VirtualDJ browser CSV, VirtualDJ database XML, or Rekordbox XML.
-2. Select a crate or pick tracks. **All selected tracks** arranges the whole pool; exact track count and estimated minutes are optional.
+2. Select a crate or pick tracks. Generate arranges the whole eligible selected pool; there is no count or duration target to configure.
 3. Pin an opener, place a timed anchor, group songs toward the start/middle/end, or lock a position or adjacent pair.
 4. Generate, inspect the transition costs, and adjust the order. Undo restores the previous draft.
 5. Export a new numbered text list, M3U8 playlist, VirtualDJ list, or project JSON.
@@ -71,9 +71,9 @@ Packages bundle Python and frontend assets. The GitHub Actions packaging workflo
 
 ## How the planner works
 
-The Python core builds a valid draft with heap-ranked candidates and bounded backtracking, then improves it with block swaps, relocations and optional-track replacements. Every accepted move is checked against anchors, required tracks, exclusions, pair locks, artist spacing and the target. The service independently validates the result before the app applies it.
+The Python core builds a valid draft with heap-ranked candidates and bounded backtracking, then improves it with block swaps, relocations and optional-track replacements. Every accepted move is checked against anchors, required tracks, exclusions, pair locks, artist spacing and the selected pool. The service independently validates the result before the app applies it.
 
-Generation supports up to 100 tracks per set. Search is bounded; a failed search does not prove that the constraints are impossible. Results are explainable heuristics, not a guaranteed global optimum or a promise that every transition will sound right. Controller key-shift suggestions do not transpose previews or playlist files.
+Generation arranges the selected pool, up to 100 tracks per set. Search is bounded; a failed search does not prove that the constraints are impossible. Results are explainable heuristics, not a guaranteed global optimum or a promise that every transition will sound right. Controller key-shift suggestions do not transpose previews or playlist files.
 
 See [the engine contract](docs/ENGINE_CONTRACT.md), [current scope](docs/PROJECT_PLAN.md), [competitor research](docs/COMPETITIVE_REVIEW.md), and [verification notes](docs/VERIFICATION.md).
 

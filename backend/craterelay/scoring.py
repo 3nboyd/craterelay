@@ -62,12 +62,7 @@ def transition_cost(left, right, left_shift, options):
     weights = options.get('scoring', {})
     tempo_cost *= weights.get('tempoWeight', 1.0)
 
-    # cuts have less melodic overlap, so key gets less weight here.
-    key_weight = 1.0
-    if options['transition'] in ('Cut', 'Echo out', 'Unconstrained'):
-        key_weight = 0.35
-
-    key_weight *= weights.get('keyWeight', 1.0)
+    key_weight = weights.get('keyWeight', 1.0)
 
     shifts = [0]
     if options['allowSemitoneShift'] and right['_key'] is not None:

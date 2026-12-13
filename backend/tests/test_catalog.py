@@ -10,7 +10,7 @@ from craterelay.catalog import Catalog,write_new_file
 
 XML='''<VirtualDJ_Database Version="2026"><Song FilePath="D:/USB/A &amp; B.mp3"><Tags Title="A &amp; B" Author="Artist"/><Infos SongLength="120"/><Scan Bpm="0.5" Key="Am"/><Poi Pos="1.5" Type="cue" Num="1" Name="Intro"/><Poi Type="automix" Pos="0"/></Song><Song FilePath="D:/USB/Unknown.mp3"><Tags Title="Unknown"/></Song></VirtualDJ_Database>'''
 
-def workspace(ids):return {'version':2,'name':'A set','draft':[{'trackId':ids[0],'locked':False,'transitionLocked':False,'anchor':{'kind':'elapsed','value':'00:30'}}],'selectedIds':ids,'mustPlay':[],'banned':[],'brief':{'mode':'minutes','target':90,'startTime':'21:00','transition':'Blend','artistSpacing':20,'explicitPolicy':'Any / unknown allowed','keyLock':True,'allowSemitoneShift':False,'playFraction':1.0,'scoring':{'tempoWeight':1.0,'keyWeight':1.0}}}
+def workspace(ids):return {'version':2,'name':'A set','draft':[{'trackId':ids[0],'locked':False,'transitionLocked':False,'anchor':{'kind':'elapsed','value':'00:30'}}],'selectedIds':ids,'mustPlay':[],'banned':[],'brief':{'mode':'all','artistSpacing':20,'explicitPolicy':'Any / unknown allowed','keyLock':True,'allowSemitoneShift':False,'playFraction':1.0,'scoring':{'tempoWeight':1.0,'keyWeight':1.0}}}
 
 
 class CatalogTests(unittest.TestCase):
@@ -101,6 +101,34 @@ class CatalogTests(unittest.TestCase):
   prefs={'showArtwork':True,'previewStart':'middle','defaultExport':'txt',
          'scoring':{'tempoWeight':2,'keyWeight':0,'genreWeight':99},'playFraction':.5}
   self.assertEqual(self.catalog.save_preferences(prefs)['scoring'],{'tempoWeight':2,'keyWeight':0})
+
+ def test_legacy_clock_and_duration_progress_migrate_to_elapsed(self):
+  from craterelay.projects import migrate_workspace
+  data=self.load();ids=[t['id'] for t in data['tracks']]
+  for version in (1,2):
+   old=workspace(ids);old['version']=version
+   old['brief'].update(mode='minutes',target=90,startTime='23:57',transition='Cut')
+   old['draft']=[{'trackId':ids[0],'locked':True,'transitionLocked':True,
+                  'anchor':{'kind':'clock','value':'00:00'}},
+                 {'trackId':ids[1],'locked':False,'transitionLocked':False,
+                  'anchor':{'kind':'progress','value':'50'}}]
+   old['plan']={'algorithm':'old-style'}
+   migrated=migrate_workspace(old)
+   self.assertEqual(migrated['draft'][0]['anchor'],{'kind':'elapsed','value':'03:00','toleranceSeconds':30})
+   self.assertEqual(migrated['draft'][1]['anchor'],{'kind':'elapsed','value':'45:00','toleranceSeconds':30})
+   self.assertTrue(migrated['draft'][0]['locked']);self.assertTrue(migrated['draft'][0]['transitionLocked'])
+   self.assertEqual(migrated['brief']['mode'],'all')
+   for key in ('target','startTime','transition'):self.assertNotIn(key,migrated['brief'])
+   self.assertNotIn('plan',migrated)
+   self.assertEqual(migrate_workspace(migrated),migrated)
+   self.assertEqual(old['draft'][0]['anchor']['kind'],'clock')
+
+ def test_legacy_count_progress_retains_relative_intent(self):
+  from craterelay.projects import migrate_workspace
+  data=self.load();old=workspace([t['id'] for t in data['tracks']])
+  old['brief'].update(mode='tracks',target=30)
+  old['draft'][0]['anchor']={'kind':'progress','value':'50'}
+  self.assertEqual(migrate_workspace(old)['draft'],old['draft'])
 
 
 if __name__=='__main__':unittest.main()

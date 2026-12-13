@@ -7,17 +7,21 @@ import {
   SlidersHorizontal,
   Clock3,
 } from "lucide-react";
-import type { Preferences, Report } from "./types";
+import type { Brief, Preferences, Report } from "./types";
 import { SegmentedControl } from "./SegmentedControl";
 export function SettingsPage({
   preferences,
   onChange,
+  brief,
+  onChangeBrief,
   onBack,
   report,
   onImport,
 }: {
   preferences: Preferences;
   onChange: (p: Preferences) => void;
+  brief: Brief;
+  onChangeBrief: (brief: Brief) => void;
   onBack: () => void;
   report: Report | null;
   onImport: () => void;
@@ -154,6 +158,74 @@ export function SettingsPage({
           }
         />
       </div>
+      <details className="settings-section advanced-planning">
+        <summary>Advanced planning options</summary>
+        <p>
+          Optional rules for this set. Anchors and locked positions remain in
+          the set builder.
+        </p>
+        <label>
+          Artist spacing (minutes)
+          <input
+            aria-label="Artist spacing"
+            type="number"
+            min="0"
+            max="1440"
+            value={brief.artistSpacing}
+            onChange={(event) =>
+              onChangeBrief({
+                ...brief,
+                artistSpacing: Math.min(
+                  1440,
+                  Math.max(0, Number(event.target.value)),
+                ),
+              })
+            }
+          />
+        </label>
+        <div className="advanced-content">
+          <p className="setting-label">Explicit content</p>
+          <SegmentedControl
+            label="Explicit content policy"
+            value={brief.explicitPolicy}
+            options={[
+              { value: "Any / unknown allowed", label: "Any" },
+              { value: "Clean + unknown", label: "Clean + unknown" },
+              { value: "Clean only", label: "Clean only" },
+            ]}
+            onChange={(explicitPolicy) =>
+              onChangeBrief({ ...brief, explicitPolicy })
+            }
+          />
+        </div>
+        <label className="settings-switch">
+          <span>Assume controller key lock</span>
+          <input
+            type="checkbox"
+            checked={brief.keyLock}
+            onChange={(event) =>
+              onChangeBrief({ ...brief, keyLock: event.target.checked })
+            }
+          />
+        </label>
+        <label className="settings-switch">
+          <span>Allow half-step key shifts (±1 semitone)</span>
+          <input
+            type="checkbox"
+            checked={brief.allowSemitoneShift}
+            onChange={(event) =>
+              onChangeBrief({
+                ...brief,
+                allowSemitoneShift: event.target.checked,
+              })
+            }
+          />
+        </label>
+        <p>
+          Key shifts are controller suggestions. Previews and playlist exports
+          keep the original audio.
+        </p>
+      </details>
       <div className="settings-section">
         <h2>
           <Database size={20} />

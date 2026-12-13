@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.2 — December 12, 2026
+
+- Remove the top planning row: no start time, transition style, track-count or minute target.
+- Generate arranges all selected eligible tracks; timing remains an estimate shown with the set.
+- Move optional artist spacing, content policy and controller options into Settings.
+- Use the tempo–harmony slider as the sole musical scoring preference.
+- Convert legacy clock anchors to elapsed time while retaining their timing tolerance.
+
 ## 0.3.1 — December 12, 2026
 
 - Replace the peak marker with flexible Start/Middle/End placement, for individual songs or a selected group.

@@ -110,6 +110,12 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(before,after)
         self.assertNotIn('genreCost',after)
 
+    def test_retired_transition_style_never_changes_scoring(self):
+        left,right=song('a',120,'C'),song('b',126,'C#')
+        expected=transition_cost(left,right,0,{'allowSemitoneShift':True})
+        for style in ('Blend','Short blend','Cut','Echo out','Unconstrained'):
+            self.assertEqual(transition_cost(left,right,0,{'allowSemitoneShift':True,'transition':style}),expected)
+
 
 class PlannerTests(unittest.TestCase):
     def setUp(self):

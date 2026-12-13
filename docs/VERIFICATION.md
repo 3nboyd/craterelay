@@ -1,4 +1,4 @@
-# Verification — 0.3.1
+# Verification — 0.3.2
 
 Checked December 12, 2026 on Apple Silicon macOS. All public screenshots use fictional tracks. Personal catalogs and music are not needed for these checks.
 
@@ -6,7 +6,7 @@ Checked December 12, 2026 on Apple Silicon macOS. All public screenshots use fic
 
 | Command                                   | Result                                                                                                                                                                                 |
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm test`                                | 56 passing Python tests covering imports, hardened XML parsing, CSV encodings/delimiters, immutable source files, project migration, preferences, constraints, timing and optimization |
+| `npm test`                                | 61 passing Python tests covering imports, hardened XML parsing, CSV encodings/delimiters, immutable source files, project migration, preferences, constraints, timing and optimization |
 | `npm run test:audio`                      | 2 passing streaming/range tests                                                                                                                                                        |
 | `npm run build`                           | TypeScript and production UI build pass                                                                                                                                                |
 | `npm run test:release`                    | Isolated Electron walkthrough passes                                                                                                                                                   |
@@ -19,7 +19,7 @@ Independent review also exercised 80 adversarial constraint cases combining fixe
 
 ## Packaging
 
-The Apple Silicon macOS app is built locally with the bundled Python core. DMG packaging and checksums were verified for 0.3.0; this 0.3.1 pass rebuilt and exercised the app bundle. The same isolated release walkthrough is run against the packaged `.app`, not only the development Electron process. Generated packages stay outside Git.
+The Apple Silicon macOS app is built locally with the bundled Python core. DMG packaging and checksums were verified for 0.3.0; this 0.3.2 pass rebuilt and exercised the app bundle. The same isolated release walkthrough is run against the packaged `.app`, not only the development Electron process. Generated packages stay outside Git.
 
 ```sh
 npm run package:mac

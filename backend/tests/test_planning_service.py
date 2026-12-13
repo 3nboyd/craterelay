@@ -13,7 +13,7 @@ class ServiceTests(unittest.TestCase):
         file=Path(self.temp.name)/'library.xml'
         file.write_text('<VirtualDJ_Database>'+''.join(f'<Song FilePath="/music/{i}.mp3"><Tags Title="Track {i}" Author="Artist {i}"/><Infos SongLength="180"/><Scan Bpm="0.5" Key="C"/></Song>' for i in range(8))+'</VirtualDJ_Database>')
         self.data=self.catalog.import_library(str(file));self.ids=[t['id'] for t in self.data['tracks']]
-        self.w=workspace(self.ids);self.w['draft']=[];self.w['brief'].update(mode='tracks',target=4,artistSpacing=0)
+        self.w=workspace(self.ids);self.w['draft']=[];self.w['brief'].update(artistSpacing=0)
     def tearDown(self):self.catalog.db.close();self.temp.cleanup()
     def test_pool_bans_required_and_source_immutability(self):
         self.w['banned']=[self.ids[0]];self.w['mustPlay']=[self.ids[-1]]
@@ -21,10 +21,11 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(result['status'],'ok');self.assertIn(self.ids[-1],result['order']);self.assertNotIn(self.ids[0],result['order'])
         self.assertEqual(self.catalog.load()['workspace'],None)
     def test_clock_anchor_and_locked_pair(self):
+        self.w['brief']['startTime']='21:00'
         self.w['draft']=[{'trackId':self.ids[0],'locked':True,'transitionLocked':True}, {'trackId':self.ids[1],'locked':False,'transitionLocked':False,'anchor':{'kind':'clock','value':'21:03'}}]
         result=generate_for_workspace(self.catalog,self.w,self.ids)
         self.assertEqual(result['status'],'ok');self.assertEqual(result['order'][:2],self.ids[:2])
-        self.assertEqual(result['entries'][1]['anchor'],self.w['draft'][1]['anchor'])
+        self.assertEqual(result['entries'][1]['anchor'],{'kind':'elapsed','value':'03:00','toleranceSeconds':30})
     def test_progress_slot_and_midnight(self):
         self.w['draft']=[{'trackId':self.ids[3],'locked':False,'transitionLocked':False,'anchor':{'kind':'progress','value':'100'}}]
         result=generate_for_workspace(self.catalog,self.w,self.ids)
@@ -36,11 +37,13 @@ class ServiceTests(unittest.TestCase):
         self.catalog.save_workspace(self.w)
         with self.assertRaises(ValueError):generate_for_workspace(self.catalog,self.w,self.ids)
         self.assertEqual(self.catalog.load()['workspace'],self.w)
-    def test_short_pool_and_clean_only_fail_clearly(self):
+    def test_legacy_duration_target_no_longer_rejects_short_pool(self):
         self.w['brief'].update(mode='minutes',target=90)
-        with self.assertRaisesRegex(ValueError,'too short'):generate_for_workspace(self.catalog,self.w,self.ids)
-        self.w['brief'].update(mode='tracks',target=3,explicitPolicy='Clean only')
-        with self.assertRaisesRegex(ValueError,'only 0'):generate_for_workspace(self.catalog,self.w,self.ids)
+        result=generate_for_workspace(self.catalog,self.w,self.ids)
+        self.assertEqual(result['status'],'ok')
+        self.assertEqual(len(result['order']),len(self.ids))
+        self.w['brief']['explicitPolicy']='Clean only'
+        with self.assertRaisesRegex(ValueError,'No eligible'):generate_for_workspace(self.catalog,self.w,self.ids)
 
     def test_elapsed_anchor_tolerance_is_not_silently_relaxed(self):
         self.w['draft']=[{'trackId':self.ids[1],'locked':False,'transitionLocked':False,'anchor':{'kind':'elapsed','value':'03:01'}}]
@@ -85,7 +88,7 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(result['steps'][1]['startSeconds'],90)
         checked={**self.w,'draft':result['entries']}
         self.catalog.save_workspace(checked)
-        self.assertEqual(self.catalog.load()['workspace'],checked)
+        self.assertEqual(self.catalog.load()['workspace'],self.catalog.validate_workspace(checked))
 
     def test_invalid_weights_and_fractions_are_rejected(self):
         for settings in [{'playFraction':0},{'playFraction':True},
@@ -149,5 +152,31 @@ class ServiceTests(unittest.TestCase):
         self.assertGreater(result['steps'][0]['sectionCost'],0)
         self.assertEqual(result['seconds'],360)
         self.assertEqual(result['entries'][0]['section'],'end')
+
+    def test_migrated_midnight_anchor_retains_30_second_tolerance(self):
+        self.w['brief'].update(startTime='23:57',playFraction=5/6)
+        self.w['draft']=[{'trackId':self.ids[0],'locked':True,'transitionLocked':True},
+                         {'trackId':self.ids[1],'locked':False,'transitionLocked':False,
+                          'anchor':{'kind':'clock','value':'00:00'}}]
+        result=generate_for_workspace(self.catalog,self.w,self.ids[:3])
+        self.assertEqual(result['status'],'ok')
+        self.assertEqual(result['steps'][1]['startSeconds'],150)
+        self.assertEqual(result['entries'][1]['anchor']['toleranceSeconds'],30)
+        saved={**self.w,'draft':result['entries']}
+        self.catalog.save_workspace(saved)
+        reopened=self.catalog.load()['workspace']
+        self.assertNotIn('startTime',reopened['brief'])
+        self.assertEqual(reopened['draft'][1]['anchor'],result['entries'][1]['anchor'])
+        self.assertEqual(make_request(self.catalog,reopened,self.ids[:3])[1]['timeAnchors'][self.ids[1]],(180,30))
+        self.w['brief']['playFraction']=149/180
+        self.assertNotEqual(generate_for_workspace(self.catalog,self.w,self.ids[:3])['status'],'ok')
+
+    def test_invalid_elapsed_tolerance_rejected_and_missing_clock_base_rejected(self):
+        for tolerance in (-1,31,True,float('nan')):
+            self.w['draft']=[{'trackId':self.ids[0],'locked':False,'transitionLocked':False,
+                              'anchor':{'kind':'elapsed','value':'00:00','toleranceSeconds':tolerance}}]
+            with self.assertRaises(ValueError):make_request(self.catalog,self.w,self.ids)
+        self.w['draft'][0]['anchor']={'kind':'clock','value':'21:00'}
+        with self.assertRaisesRegex(ValueError,'saved set start'):make_request(self.catalog,self.w,self.ids)
 
 if __name__=='__main__':unittest.main()

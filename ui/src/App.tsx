@@ -25,7 +25,6 @@ import {
 } from "lucide-react";
 import { usePreview } from "./usePreview";
 import { PreviewBar } from "./PreviewBar";
-import { BriefControls } from "./BriefControls";
 import { SetGraph } from "./SetGraph";
 import { LibraryTrackRow } from "./LibraryTrackRow";
 import { SettingsPage } from "./SettingsPage";
@@ -776,6 +775,8 @@ export function App() {
           <SettingsPage
             preferences={{ ...preferences, scoring, playFraction }}
             onChange={updatePreferences}
+            brief={workspace.brief}
+            onChangeBrief={(brief) => patch({ brief })}
             onBack={() => setView("workspace")}
             report={library.report}
             onImport={() => setModal("import")}
@@ -825,10 +826,6 @@ export function App() {
                 </button>
               </div>
             </header>
-            <BriefControls
-              brief={workspace.brief}
-              onChange={(brief) => patch({ brief })}
-            />
             <div className="workspace-grid">
               <section className="library-panel">
                 <div className="panel-heading">
@@ -1405,11 +1402,11 @@ export function App() {
               <li>
                 <strong>Make the brief yours.</strong>
                 <p>
-                  Arrange all selected tracks without a time target, or choose a
-                  track count or estimated minutes. Settings lets you balance
-                  tempo and harmony and choose how much of each song you
-                  normally play. Generate keeps your anchors and locks; Undo
-                  restores your previous set.
+                  Generate arranges all selected tracks around your anchors and
+                  locks. Settings lets you balance tempo and harmony and choose
+                  how much of each song you normally play. Optional artist
+                  spacing, content and controller rules are under Advanced
+                  planning options. Undo restores the previous set.
                 </p>
               </li>
               <li>

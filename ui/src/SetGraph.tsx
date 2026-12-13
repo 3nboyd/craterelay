@@ -98,9 +98,7 @@ export function SetGraph({
         ? Number(v) === index + 1
         : kind === "progress"
           ? v !== "" && Number(v) >= 0 && Number(v) <= 100
-          : kind === "clock"
-            ? /^([01]\d|2[0-3]):[0-5]\d$/.test(v)
-            : /^\d+:[0-5]\d$/.test(v);
+          : /^\d+:[0-5]\d$/.test(v);
     if (!valid) {
       notify("Enter a valid time, percentage, or current slot.");
       return;
@@ -369,9 +367,7 @@ export function SetGraph({
                       ? `Slot ${e.anchor.value}`
                       : e.anchor.kind === "elapsed"
                         ? `${e.anchor.value} into set`
-                        : e.anchor.kind === "clock"
-                          ? e.anchor.value
-                          : `${e.anchor.value}%`}
+                        : `${e.anchor.value}%`}
                   </button>
                 )}
                 {index < entries.length - 1 && (
@@ -430,15 +426,12 @@ export function SetGraph({
                       ? String(index + 1)
                       : kind === "elapsed"
                         ? duration(elapsed[index])
-                        : kind === "clock"
-                          ? "21:00"
-                          : "50",
+                        : "50",
                 });
               }}
             >
               <option value="position">This slot</option>
               <option value="elapsed">Elapsed time</option>
-              <option value="clock">Clock time</option>
               <option value="progress">Set progress (%)</option>
             </select>
           </label>
@@ -453,7 +446,7 @@ export function SetGraph({
               value={editor.value}
               readOnly={editor.kind === "position"}
               onChange={(e) => setEditor({ ...editor, value: e.target.value })}
-              placeholder={editor.kind === "clock" ? "22:30" : "30:00"}
+              placeholder={editor.kind === "progress" ? "50" : "30:00"}
             />
           </label>
           <button className="button primary" type="submit">

@@ -34,8 +34,9 @@ export type Collection = {
   kind: string;
 };
 export type Anchor = {
-  kind: "position" | "elapsed" | "clock" | "progress";
+  kind: "position" | "elapsed" | "progress";
   value: string;
+  toleranceSeconds?: number;
 };
 export type TransitionInfo = {
   cost: number;
@@ -91,10 +92,7 @@ export type Entry = {
   section?: "start" | "middle" | "end";
 };
 export type Brief = {
-  mode: "all" | "minutes" | "tracks";
-  target: number;
-  startTime: string;
-  transition: string;
+  mode: "all";
   artistSpacing: number;
   explicitPolicy: string;
   keyLock: boolean;
@@ -203,10 +201,7 @@ export const emptyWorkspace = (
   banned: [],
   brief: {
     mode: "all",
-    target: 90,
-    startTime: "21:00",
-    transition: "Blend",
-    artistSpacing: 20,
+    artistSpacing: 0,
     explicitPolicy: "Any / unknown allowed",
     keyLock: true,
     allowSemitoneShift: false,
