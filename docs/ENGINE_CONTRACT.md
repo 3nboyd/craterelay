@@ -30,7 +30,7 @@ The application translates all-pool arrangement to an exact count after eligibil
 
 Core statuses are `ok`, `no_solution`, and `search_limit`. Successful output includes ordered IDs, per-song steps, chosen semitone shifts, performance keys, estimated start times, score and search statistics. `optimal` is always false. The service adds `fullDurationSeconds` separately from estimated `seconds` and reconstructs entries with original anchors, locks and section preferences. Each step includes `sectionCost` separately from musical transition costs.
 
-The service independently checks IDs, uniqueness, count/duration, fixed slots, required songs, pairs, timed anchors, artist spacing and allowed shifts. The renderer applies the result only while the originating workspace remains current. Failed requests leave the old draft intact; a successful generation is undoable. Manual edits invalidate stale scores and shift suggestions.
+The service independently checks IDs, uniqueness, pool count, fixed slots, required songs, pairs, timed anchors, artist spacing and allowed shifts. The renderer applies the result only while the originating workspace remains current. Failed requests leave the old draft intact; a successful generation is undoable. Manual edits invalidate stale scores and shift suggestions.
 
 Stats include seed states, scored edges, backtracks, improvement count and optimization checks. Optimization accepts only strictly lower-cost valid states. Search and local improvement share a default five-second budget, with up to 2,000 seed states, eight branches per state and 2,000 improvement checks. A limited failure is not a proof of infeasibility.
 
@@ -46,3 +46,15 @@ Stats include seed states, scored edges, backtracks, improvement count and optim
 - Key scores are tag-based heuristics controlled by the tempo–harmony balance; retired transition styles never affect costs. ±1-semitone controller suggestions are separate from half/double-time tempo interpretation. Previews and playlist exports do not transpose audio.
 - Continuous pitch effects without controller key lock are not modeled and are disclosed in result notes.
 - Section preferences measure song midpoint progress through the whole selected set. Their soft penalty is 18 times distance outside the requested third; competing musical costs can outweigh it. No automatic energy level, curve or audio analysis is implied.
+
+## Act breaks
+
+Entry `breakAfter` is an optional boolean. It marks the track as the closing song of its act. A break cannot also lock a transition to the following track. No pause duration or echo effect is rendered.
+
+With breaks present, all existing draft tracks are retained in their current act. Additional selected tracks join the final unbroken act, or start a new act after a trailing break. An empty trailing act is not generated. Each act is planned separately with its closer fixed as last; artist history, controller shifts and incoming musical cost reset at act boundaries. Section preferences apply to thirds within that act.
+
+Global position/progress and elapsed anchors remain global: the service converts them to act-local offsets, generates the act, then restores global start times. A global anchor outside its current act fails clearly instead of moving the track across a break. Search time is shared across acts with a reserved share for each remaining act.
+
+Output steps optionally carry zero-based `actIndex`. At an act opener, `tempoCost`, `keyCost`, `shiftCost` and semitones are zero; a conflicting soft section preference can still contribute `sectionCost`. Independent validation checks membership, closing songs and these boundary costs against the input partition.
+
+Project JSON retains break flags. Numbered text exports include act headings and stop/echo-out cues; M3U8 includes safe comments. Ordinary playlists preserve track order and do not perform an audio stop automatically.

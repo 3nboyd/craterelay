@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 — December 13, 2026
+
+- Make song cards compact, with advanced placement, anchors, locks and removal in a three-dot menu.
+- Add First song and Last song anchor shortcuts.
+- Add act-break dividers: each act is generated independently, with no musical transition cost across the break.
+- Keep existing act membership and its closing song during regeneration; newly selected tracks go to the final open act.
+- Put the full-width set above a denser library to show more songs at once.
+
 ## 0.3.2 — December 12, 2026
 
 - Remove the top planning row: no start time, transition style, track-count or minute target.

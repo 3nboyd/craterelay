@@ -201,9 +201,12 @@ class Catalog:
                 if not isinstance(edge,dict) or edge.get('trackId')!=entry['trackId'] or not isinstance(edge.get('keyRelation'),str):raise ValueError('Invalid transition explanation.')
                 for key in ['cost','tempoCost','keyCost','startSeconds']:
                     if type(edge.get(key)) not in [int,float] or not math.isfinite(edge[key]) or edge[key]<0:raise ValueError('Invalid transition numbers.')
+                if 'actIndex' in edge and (type(edge['actIndex']) is not int or not 0<=edge['actIndex']<=99):raise ValueError('Invalid act index.')
                 value=edge.get('bpmChangePercent')
                 if value is not None and (type(value) not in [int,float] or not math.isfinite(value) or value<0):raise ValueError('Invalid BPM gap.')
             if 'section' in entry and entry['section'] not in ('start','middle','end'):raise ValueError('Invalid section preference.')
+            if 'breakAfter' in entry and not isinstance(entry['breakAfter'],bool):raise ValueError('Invalid act break.')
+            if entry.get('breakAfter') and entry['transitionLocked']:raise ValueError('Unlock the transition pair before placing an act break after this track.')
             if 'transitionInfo' in entry:
                 for key in ('sectionCost','shiftCost'):
                     value=entry['transitionInfo'].get(key,0)
@@ -273,10 +276,15 @@ class Catalog:
         if format=='txt':
             clean=lambda v:str(v).replace('\r',' ').replace('\n',' ')
             lines=[clean(workspace['name']),'']
+            act=1
             for i,e in enumerate(entries,1):
+                if i>1 and entries[i-2].get('breakAfter'):
+                    act+=1
+                    lines.extend(['',f'Act {act}'])
                 track=tracks[e['trackId']]
                 artist=(clean(track['artist'])+' — ') if track['artist'] else ''
                 lines.append(f"{i}. {artist}{clean(track['title'])}")
+                if e.get('breakAfter'):lines.append('[Act break · stop / echo out]')
             return '\n'.join(lines)+'\n'
         if format=='m3u8':
             lines=['#EXTM3U']
@@ -284,6 +292,7 @@ class Catalog:
                 t=tracks[e['trackId']]
                 clean=lambda v:str(v).replace('\r',' ').replace('\n',' ')
                 lines += [f"#EXTINF:{int(t['duration']) if t['duration'] is not None else -1},{clean(t['artist'])} - {clean(t['title'])}",clean(t['path'])]
+                if e.get('breakAfter'):lines.append('# Act break: stop / echo out')
             return '\n'.join(lines)+'\n'
         if format=='vdjfolder':
             import xml.etree.ElementTree as Writer

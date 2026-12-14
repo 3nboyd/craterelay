@@ -1,6 +1,7 @@
 """Translate saved UI settings into the plain inputs used by planner.py."""
 import math
 import re
+import time
 from .planner import generate_plan
 
 MAX_TRACKS = 100
@@ -25,6 +26,9 @@ def make_request(catalog, workspace, pool_ids):
     progress_anchors = {}
     chains = []
     draft = workspace['draft']
+    has_breaks = any(entry.get('breakAfter') for entry in draft)
+    if has_breaks:
+        required.update(entry['trackId'] for entry in draft)
     current_chain = []
 
     def fix(slot, track_id):
@@ -109,6 +113,18 @@ def make_request(catalog, workspace, pool_ids):
     for track in tracks:
         if track['id'] not in in_chain:
             blocks.append([track['id']])
+    acts = []
+    if has_breaks:
+        current = []
+        for entry in draft:
+            current.append(entry['trackId'])
+            if entry.get('breakAfter'):
+                acts.append({'trackIds': current, 'closer': entry['trackId']})
+                current = []
+        draft_ids = {entry['trackId'] for entry in draft}
+        new_ids = [track['id'] for track in tracks if track['id'] not in draft_ids]
+        if current or new_ids:
+            acts.append({'trackIds': current + new_ids, 'closer': None})
     return workspace, {'tracks': tracks, 'blocks': blocks, 'required': sorted(required),
                        'fixed': fixed, 'fixedByTrack': {track_id: slot for slot, track_id in fixed.items()},
                        'timeAnchors': time_anchors, 'closer': None, 'mode': 'tracks',
@@ -117,18 +133,66 @@ def make_request(catalog, workspace, pool_ids):
                        'artistSpacingSeconds': brief['artistSpacing'] * 60,
                        'allowSemitoneShift': brief['allowSemitoneShift'],
                        'scoring': brief.get('scoring',{}),
-                       'playFraction': play_fraction,
+                       'playFraction': play_fraction, 'acts': acts,
                        'sections': {e['trackId']:e['section'] for e in draft if e.get('section')}}, skipped
+
+
+def generate_acts(request):
+    """Plan fixed-membership acts separately while retaining global anchors."""
+    if not request['acts']:
+        return generate_plan(request)
+    by_id = {track['id']: track for track in request['tracks']}
+    combined = {'status':'ok', 'order':[], 'steps':[], 'seconds':0.0, 'score':0.0,
+                'algorithm':'act-constrained-local-search-v1', 'optimal':False,
+                'stats':{'states':0,'edgesScored':0,'backtracks':0}, 'acts':[]}
+    deadline = time.monotonic() + request.get('maxSeconds',5)
+    slot_offset = 0
+    for index, act in enumerate(request['acts']):
+        ids = set(act['trackIds'])
+        seconds_offset = combined['seconds']
+        fixed = {slot-slot_offset: track_id for slot,track_id in request['fixed'].items() if track_id in ids}
+        if any(slot<0 or slot>=len(ids) for slot in fixed):
+            raise ValueError('An exact anchor places a track outside its act. Move the break or edit the anchor.')
+        remaining_seconds = deadline-time.monotonic()
+        if remaining_seconds<=0:
+            return {'status':'search_limit','message':'No valid set found within the act search time limit. The existing set was kept.','stats':combined['stats']}
+        local = {**request, 'tracks':[by_id[track_id] for track_id in act['trackIds']],
+                 'blocks':[block for block in request['blocks'] if block[0] in ids],
+                 'required':list(act['trackIds']), 'fixed':fixed,
+                 'fixedByTrack':{track_id:slot for slot,track_id in fixed.items()},
+                 'timeAnchors':{track_id:(target-seconds_offset,tolerance)
+                                for track_id,(target,tolerance) in request['timeAnchors'].items() if track_id in ids},
+                 'closer':act['closer'], 'targetCount':len(ids), 'maxTracks':len(ids),
+                 'sections':{track_id:section for track_id,section in request['sections'].items() if track_id in ids},
+                 'maxSeconds':remaining_seconds/(len(request['acts'])-index)}
+        result = generate_plan(local)
+        for key,value in result['stats'].items():
+            combined['stats'][key] = combined['stats'].get(key,0)+value
+        if result['status']!='ok':
+            return {**result,'message':f"Act {index+1}: {result.get('message','No valid order was found.')}",
+                    'stats':combined['stats']}
+        combined['order'].extend(result['order'])
+        combined['steps'].extend({**step,'startSeconds':step['startSeconds']+seconds_offset,'actIndex':index} for step in result['steps'])
+        combined['seconds'] += result['seconds']
+        combined['score'] += result['score']
+        combined['acts'].append({'order':result['order'],'startSeconds':seconds_offset,
+                                 'seconds':result['seconds']})
+        slot_offset += len(ids)
+    combined['score'] = round(combined['score'],4)
+    return combined
 
 
 def generate_for_workspace(catalog, workspace, pool_ids):
     workspace, request, skipped = make_request(catalog, workspace, pool_ids)
-    result = generate_plan(request)
+    result = generate_acts(request)
     result['notes'] = []
     result['notes'].append('Bounded constraint search with local improvement; not a proven global optimum.')
     result['notes'].append(f"Timing estimates {request['playFraction']:.0%} of each song; live mixes, cue points and overlap will vary.")
+    if request['acts']:
+        result['notes'].append(f"{len(request['acts'])} acts planned independently; transitions, key shifts and artist spacing reset at each act. Breaks add no pause duration.")
     if request['sections']:
-        result['notes'].append('Start/middle/end are soft preferences for thirds of the set; exact anchors and locks take priority.')
+        scope='each act' if request['acts'] else 'the set'
+        result['notes'].append(f'Start/middle/end are soft preferences for thirds of {scope}; exact anchors and locks take priority.')
     if request['timeAnchors']:
         result['notes'].append('Elapsed anchors default to ±1 second; migrated clock/duration-progress anchors retain ±30 seconds.')
     if not workspace['brief']['keyLock']:
@@ -138,9 +202,32 @@ def generate_for_workspace(catalog, workspace, pool_ids):
             result['notes'].append(f'{count} tracks skipped: {reason}.')
     if result['status'] != 'ok':
         return result
+    # Check the complete success envelope before rebuilding any draft entries.
+    # In arrange-all mode, every eligible ID must have exactly one matching
+    # explanation; otherwise a malformed success could erase part of a set.
+    by_id = {track['id']: track for track in request['tracks']}
+    order, steps = result.get('order'), result.get('steps')
+    if (not isinstance(order,list) or any(not isinstance(track_id,str) for track_id in order)
+            or len(order)!=len(by_id) or len(set(order))!=len(order) or set(order)!=set(by_id)):
+        raise ValueError('The planner returned an incomplete or invalid eligible track order.')
+    if not isinstance(steps,list) or len(steps)!=len(order):
+        raise ValueError('The planner returned an incomplete step list.')
+    for index,step in enumerate(steps):
+        if not isinstance(step,dict) or step.get('trackId')!=order[index]:
+            raise ValueError('The planner returned mismatched track explanations.')
+        cost=step.get('cost')
+        if type(cost) not in (int,float) or not math.isfinite(cost) or cost<0:
+            raise ValueError('The planner returned an invalid step cost.')
+    for field in ('seconds','score'):
+        value=result.get(field)
+        if type(value) not in (int,float) or not math.isfinite(value) or value<0:
+            raise ValueError('The planner returned invalid totals.')
+    if not math.isclose(result['seconds'],sum(by_id[track_id]['duration'] for track_id in order),rel_tol=0,abs_tol=.001):
+        raise ValueError('The planner returned an inconsistent duration total.')
+    if not math.isclose(result['score'],sum(step['cost'] for step in steps),rel_tol=0,abs_tol=.0001):
+        raise ValueError('The planner returned an inconsistent score total.')
     if any(step['semitones'] for step in result['steps']):
         result['notes'].append('Apply suggested key shifts on your controller. Previews and ordinary playlist exports do not transpose audio.')
-    by_id = {track['id']: track for track in request['tracks']}
     old = {entry['trackId']: entry for entry in workspace['draft']}
     entries = []
     for step in result['steps']:
@@ -149,6 +236,7 @@ def generate_for_workspace(catalog, workspace, pool_ids):
         entry = {'trackId': track_id, 'locked': previous.get('locked', False),
                  'transitionLocked': previous.get('transitionLocked', False),
                  **({'section': previous['section']} if 'section' in previous else {}),
+                 **({'breakAfter': previous['breakAfter']} if 'breakAfter' in previous else {}),
                  'semitones': step['semitones'], 'performanceKey': step['performanceKey'],
                  'transitionInfo': step}
         if previous.get('anchor'):
@@ -172,11 +260,32 @@ def generate_for_workspace(catalog, workspace, pool_ids):
                 raise ValueError('The planner separated a locked pair.')
     if any(track_id not in by_id for track_id in result['order']):
         raise ValueError('The planner returned a track outside the pool.')
+    # Independently verify membership and boundaries using the original act
+    # partition, rather than trusting the generated step explanations.
+    act_starts = {0}
+    offset = 0
+    for act_index,act in enumerate(request['acts']):
+        length = len(act['trackIds'])
+        order = result['order'][offset:offset+length]
+        if set(order)!=set(act['trackIds']) or len(order)!=length:
+            raise ValueError('The planner moved a track across an act break.')
+        if act['closer'] and order[-1]!=act['closer']:
+            raise ValueError('The planner moved an act closing track.')
+        if any(step.get('actIndex')!=act_index for step in result['steps'][offset:offset+length]):
+            raise ValueError('The planner returned an inconsistent act index.')
+        act_starts.add(offset)
+        offset += length
     elapsed=0.0
     last_artists={}
     for index,step in enumerate(result['steps']):
         track_id=result['order'][index]
         track=by_id[track_id]
+        if index in act_starts:
+            last_artists={}
+            if any(abs(step.get(key,0))>0.0001 for key in ('tempoCost','keyCost','shiftCost')) or step['semitones']!=0:
+                raise ValueError('The planner scored a musical transition across an act break.')
+            if abs(step['cost']-step.get('sectionCost',0))>0.0001:
+                raise ValueError('The planner returned an inconsistent act opener cost.')
         if step['trackId']!=track_id or abs(step['startSeconds']-elapsed)>0.001:
             raise ValueError('The planner returned inconsistent timing.')
         if track_id in request['timeAnchors']:

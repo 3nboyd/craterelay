@@ -11,7 +11,7 @@ A local desktop tool for choosing tracks, arranging a set around DJ-selected mom
 1. Import a populated VirtualDJ CSV, VirtualDJ XML with optional MyLists, or Rekordbox XML.
 2. Browse lists/folders, search, filter and choose a pool.
 3. Arrange all eligible selected tracks without setting a count, duration, clock time or transition style.
-4. Pin tracks, edit position/elapsed/progress anchors, assign flexible Start/Middle/End placement preferences and lock positions or adjacent pairs directly on the BPM graph.
+4. Use compact cards and a three-dot menu for placement, first/last or timed anchors, and locks. Put the full-width set above a dense library. Split the draft with act-break dividers and generate independently inside each act.
 5. Set the tempo–harmony balance and usual play fraction with one-click Settings controls.
 6. Generate an explainable draft; review costs, reorder, preview local audio, and undo as needed.
 7. Export numbered text, M3U8, VirtualDJ list or project JSON. Save/reopen project copies.

@@ -6,7 +6,7 @@ Implemented:
 
 - Read-only VirtualDJ XML, optional MyLists, Rekordbox XML and single-file browser CSV import.
 - Lists/folders, source-aware search, selection, metadata filters and ordering.
-- Direct BPM graph with anchors, position and pair locks, flexible Start/Middle/End preferences and bulk placement, must-play/exclude flags, drag/keyboard moves and undo.
+- Compact full-width set graph above a dense library, with three-dot song menus, first/last and timed anchors, locks, flexible sections, act-break dividers, must-play/exclude flags, reorder and undo.
 - All selected eligible tracks, without a top planning row or length targets; optional rules live in Settings.
 - One tempo–harmony balance slider, no genre penalty, animated one-click settings; mixing pace presets and separate full/estimated time totals.
 - Constraint-preserving heap/backtracking seed with bounded local improvement and independent output validation.

@@ -10,15 +10,19 @@ No account, uploads, subscriptions, or cloud service. Your music and DJ database
 
 1. Import a VirtualDJ browser CSV, VirtualDJ database XML, or Rekordbox XML.
 2. Select a crate or pick tracks. Generate arranges the whole eligible selected pool; there is no count or duration target to configure.
-3. Pin an opener, place a timed anchor, group songs toward the start/middle/end, or lock a position or adjacent pair.
-4. Generate, inspect the transition costs, and adjust the order. Undo restores the previous draft.
+3. Use a song’s **⋯** menu to place it toward the start/end, anchor it as the first/last song, or lock a position or pair.
+4. Add an **act break** after a song when you want to stop or echo out, then Generate and review each act. Undo restores the previous draft.
 5. Export a new numbered text list, M3U8 playlist, VirtualDJ list, or project JSON.
 
 **Settings** has one Tempo ↔ Harmony slider: move left to favor similar tempos or right to favor compatible keys. Genre never affects the order. Choose how much of each song you usually play: quick mixes (25%), 50%, 75%, or full songs. The set shows both estimated playing time and the sum of full song durations.
 
-Assign one or several songs to Start, Middle or End to prefer the first, middle or final third of the set. These are flexible preferences; exact pins and locks take priority. The app does not estimate energy from BPM or analyze song energy. Timing uses your chosen song fraction, so it is a planning estimate rather than a rendered mix with measured overlaps.
+The set spans the top of the workspace, with a compact library below it. Assign one or several songs to Start, Middle or End to prefer the first, middle or final third of their act. These are flexible preferences; exact pins and locks take priority. The app does not estimate energy from BPM or analyze song energy. Timing uses your chosen song fraction, so it is a planning estimate rather than a rendered mix with measured overlaps.
+
+![Song options with anchor shortcuts](docs/screenshots/song-options.png)
 
 ![Tempo–harmony balance and one-click mixing pace](docs/screenshots/settings.png)
+
+Act breaks are planning cues for where you intend to stop or echo out. Each act keeps its current songs and closing track during regeneration; newly selected tracks join the final open act. The first song after a break has no tempo, key or key-shift penalty from the previous act. Exact anchors and locks still apply. The app does not render an echo effect or mixed audio.
 
 ## Import your library
 

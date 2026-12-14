@@ -74,6 +74,26 @@ let app;
     return page;
   }
   let page = await launch();
+  async function options(title) {
+    await page
+      .getByRole("button", { name: `More options for ${title}`, exact: true })
+      .click();
+    const menu = page.getByRole("menu", {
+      name: `Options for ${title}`,
+      exact: true,
+    });
+    await expect(menu).toBeVisible();
+    return menu;
+  }
+  async function choose(title, name, role = "menuitem") {
+    const menu = await options(title);
+    await menu.getByRole(role, { name, exact: true }).click();
+  }
+  async function anchor(title, name) {
+    const menu = await options(title);
+    await menu.getByRole("menuitem", { name: /^Anchors/ }).click();
+    await menu.getByRole("menuitem", { name, exact: true }).click();
+  }
   await page
     .getByRole("textbox", { name: "Set name" })
     .fill("After Hours · Demo Set");
@@ -90,6 +110,21 @@ let app;
   await expect(page.locator(".graph-name strong").first()).toHaveText(
     titles[0],
   );
+  await anchor(titles[0], "First song");
+  const replacementTitle = await page
+    .locator(".graph-name strong")
+    .nth(1)
+    .innerText();
+  await anchor(replacementTitle, "First song");
+  await expect(
+    page.locator(".graph-card").first().locator(".anchor-badge"),
+  ).toHaveCount(0);
+  await anchor(titles[0], "First song");
+  await expect(
+    page.locator(".graph-card").nth(1).locator(".anchor-badge"),
+  ).toHaveCount(0);
+  const lastTitle = await page.locator(".graph-name strong").last().innerText();
+  await anchor(lastTitle, "Last song");
   const data = await page.evaluate(() => window.crate.load());
   if (new Set(data.workspace.draft.map((e) => e.trackId)).size !== 8)
     throw new Error("Duplicate result");
@@ -157,24 +192,14 @@ let app;
     .locator(".graph-name strong")
     .nth(1)
     .innerText();
-  const sectionControl = page.getByRole("group", {
-    name: `Section for ${sectionTitle}`,
-    exact: true,
-  });
-  await sectionControl
-    .getByRole("button", { name: "End", exact: true })
-    .click();
+  await choose(sectionTitle, "End", "menuitemcheckbox");
   await expect(page.locator('.graph-card[data-section="end"]')).toHaveCount(3);
-  await page
-    .getByRole("button", { name: `Pin ${sectionTitle}`, exact: true })
-    .click();
+  await anchor(sectionTitle, "Choose position or time…");
   await page.getByLabel("Anchor type", { exact: true }).selectOption("elapsed");
   await page.getByLabel("Anchor value", { exact: true }).fill("02:00");
   await page.getByRole("button", { name: "Apply", exact: true }).click();
-  const firstCard = page.locator(".graph-card").first();
-  await firstCard.getByRole("button", { name: /Lock position/ }).click();
-  const pairButton = firstCard.getByRole("button", { name: /Lock pair after/ });
-  await pairButton.click();
+  await choose(titles[0], "Lock position", "menuitemcheckbox");
+  await choose(titles[0], "Lock next pair", "menuitemcheckbox");
   await page.getByRole("button", { name: "Generate", exact: true }).click();
   await expect(page.getByText("Saved locally", { exact: true })).toBeVisible();
   await expect(page.locator('.graph-card[data-section="end"]')).toHaveCount(3);
@@ -212,9 +237,7 @@ let app;
     .locator(".graph-name strong")
     .nth(2)
     .innerText();
-  await page
-    .getByRole("button", { name: `Move ${thirdTitle} right`, exact: true })
-    .click();
+  await choose(thirdTitle, "Move right");
   await expect(page.locator(".graph-name strong").nth(3)).toHaveText(
     thirdTitle,
   );
@@ -222,9 +245,73 @@ let app;
   await expect(page.locator(".graph-name strong").nth(2)).toHaveText(
     thirdTitle,
   );
+  await choose(titles[0], "Add act break after song");
+  await expect(page.getByRole("status")).toContainText("Unlock the next pair");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".act-divider")).toHaveCount(0);
+  const beforeActs = (await page.evaluate(() => window.crate.load())).workspace
+    .draft;
+  const closerTitle = await page
+    .locator(".graph-name strong")
+    .nth(3)
+    .innerText();
+  await choose(closerTitle, "Add act break after song");
+  await expect(page.locator(".act-divider")).toHaveCount(1);
+  await page.getByRole("button", { name: "Generate", exact: true }).click();
+  await expect(page.locator(".plan-details")).toContainText(
+    "2 acts planned independently",
+  );
+  await expect(page.getByText("Saved locally", { exact: true })).toBeVisible();
+  const afterActs = (await page.evaluate(() => window.crate.load())).workspace
+    .draft;
+  const sameIds = (a, b) =>
+    JSON.stringify(a.map((e) => e.trackId).sort()) ===
+    JSON.stringify(b.map((e) => e.trackId).sort());
+  if (
+    !sameIds(beforeActs.slice(0, 4), afterActs.slice(0, 4)) ||
+    !sameIds(beforeActs.slice(4), afterActs.slice(4))
+  )
+    throw new Error("Tracks crossed an act break");
+  if (
+    afterActs[3].trackId !== beforeActs[3].trackId ||
+    !afterActs[3].breakAfter
+  )
+    throw new Error("Act closer moved");
+  const actStart = afterActs[4].transitionInfo;
+  if (
+    actStart.tempoCost ||
+    actStart.keyCost ||
+    actStart.shiftCost ||
+    actStart.actIndex !== 1
+  )
+    throw new Error("Musical transition scored across break");
+  await expect(page.locator(".graph-lines path")).toHaveCount(6);
+  const menu = await options(titles[0]);
+  await menu.getByRole("menuitem", { name: /^Anchors/ }).click();
+  const menuBounds = await menu.boundingBox();
+  const viewport = await page.evaluate(() => ({
+    width: innerWidth,
+    height: innerHeight,
+  }));
+  if (menuBounds.y < 0 || menuBounds.y + menuBounds.height > viewport.height)
+    throw new Error("Menu clipped");
+  await page.screenshot({
+    path: path.join(base, "song-options.png"),
+    animations: "disabled",
+  });
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(
+    page.locator(".graph-card").first().getByRole("button"),
+  ).toHaveCount(4);
   await page.locator(".graph-scroll").evaluate((el) => {
     el.scrollLeft = 0;
   });
+  const clearNotice = page.getByRole("button", {
+    name: "Dismiss message",
+    exact: true,
+  });
+  if (await clearNotice.isVisible()) await clearNotice.click();
   await page.screenshot({
     path: path.join(base, "set-builder.png"),
     animations: "disabled",
@@ -252,7 +339,12 @@ let app;
   await expect(page.getByRole("status")).toContainText("Exported");
   const exported = (await fs.readdir(base)).find((f) => f.endsWith(".txt"));
   const text = await fs.readFile(path.join(base, exported), "utf8");
-  if (!text.includes("1. Demo Artist 1 — First Light") || !text.includes("8. "))
+  if (
+    !text.includes("1. Demo Artist 1 — First Light") ||
+    !text.includes("8. ") ||
+    !text.includes("Act 2") ||
+    !text.includes("stop / echo out")
+  )
     throw new Error("Export order mismatch");
   for (const [format, label] of [
     ["m3u8", "Universal playlist"],
@@ -282,6 +374,7 @@ let app;
       if (
         project.draft.length !== 8 ||
         project.draft[1].section !== "end" ||
+        !project.draft[3].breakAfter ||
         project.brief.playFraction !== 0.5
       )
         throw new Error("Project export mismatch");
@@ -296,6 +389,11 @@ let app;
       page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
     )
     .toBe(true);
+  const compactNotice = page.getByRole("button", {
+    name: "Dismiss message",
+    exact: true,
+  });
+  if (await compactNotice.isVisible()) await compactNotice.click();
   await page.screenshot({
     path: path.join(base, "compact.png"),
     animations: "disabled",
@@ -307,6 +405,7 @@ let app;
     titles[0],
   );
   await expect(page.locator('.graph-card[data-section="end"]')).toHaveCount(3);
+  await expect(page.locator(".act-divider")).toHaveCount(1);
   const reopened = await page.evaluate(() => window.crate.load());
   if (
     reopened.preferences.playFraction !== 0.5 ||
@@ -341,6 +440,86 @@ let app;
   await expect(page.locator(".graph-card")).toHaveCount(1);
   if ((await fs.readFile(csvPath, "utf8")) !== csvContent)
     throw new Error("CSV source changed");
+  const denseCsv =
+    "Title,Artist,Length,BPM,Key,File Path\n" +
+    Array.from(
+      { length: 32 },
+      (_, i) =>
+        `Demo ${String(i + 1).padStart(2, "0")},Demo Artist ${i + 1},04:00,120,C,/fictional/dense-${i}.mp3`,
+    ).join("\n") +
+    "\n";
+  await fs.writeFile(csvPath, denseCsv);
+  await page
+    .getByRole("button", { name: "Import library", exact: true })
+    .first()
+    .click();
+  await page.getByRole("button", { name: /Choose library export/ }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Import library", exact: true })
+    .click();
+  await expect(page.locator(".track-row")).toHaveCount(32);
+  await page
+    .getByRole("button", { name: "Select all (32)", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Generate", exact: true }).click();
+  await expect(page.locator(".graph-card")).toHaveCount(32, { timeout: 25000 });
+  const layout = async () =>
+    page.evaluate(() => {
+      const set = document.querySelector(".set-panel").getBoundingClientRect();
+      const library = document
+        .querySelector(".library-panel")
+        .getBoundingClientRect();
+      const scroller = document
+        .querySelector(".track-scroll")
+        .getBoundingClientRect();
+      const graph = document
+        .querySelector(".graph-scroll")
+        .getBoundingClientRect();
+      const rects = [...document.querySelectorAll(".track-row")].map((el) =>
+        el.getBoundingClientRect(),
+      );
+      const visible = rects.filter(
+        (r) =>
+          r.top >= scroller.top - 1 &&
+          r.bottom <= Math.min(scroller.bottom, innerHeight) + 1,
+      ).length;
+      const cards = [...document.querySelectorAll(".graph-card")]
+        .map((el) => el.getBoundingClientRect())
+        .filter((r) => r.left >= graph.left && r.right <= graph.right);
+      return {
+        visible,
+        setAboveLibrary: set.bottom <= library.top + 1,
+        fullCards: cards.every(
+          (r) => r.top >= graph.top - 1 && r.bottom <= graph.bottom + 1,
+        ),
+      };
+    });
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0].setSize(1440, 900),
+  );
+  await expect
+    .poll(async () => (await layout()).visible)
+    .toBeGreaterThanOrEqual(12);
+  if (!(await layout()).setAboveLibrary || !(await layout()).fullCards)
+    throw new Error("Wide stacked layout/card clipping");
+  const densityNotice = page.getByRole("button", {
+    name: "Dismiss message",
+    exact: true,
+  });
+  if (await densityNotice.isVisible()) await densityNotice.click();
+  await page.screenshot({
+    path: path.join(base, "library-density.png"),
+    animations: "disabled",
+  });
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0].setSize(1100, 720),
+  );
+  await expect
+    .poll(async () => (await layout()).visible)
+    .toBeGreaterThanOrEqual(8);
+  if (!(await layout()).fullCards)
+    throw new Error("Minimum window clips compact cards");
   if (errors.length) throw new Error(errors.join("\n"));
   await app.close();
   app = undefined;
@@ -368,6 +547,13 @@ let app;
           "pace estimates",
           "scoring preferences persist",
           "native CSV import and planning",
+          "independent acts and fixed closing tracks",
+          "zero musical boundary cost",
+          "first/last anchor menu shortcuts",
+          "menu keyboard and viewport",
+          "stacked full-width set",
+          "12+ visible library tracks at1440x900 and8+ at1100x720",
+          "complete card bounds",
           "no renderer errors",
         ],
       },

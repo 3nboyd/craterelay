@@ -39,6 +39,7 @@ export type Anchor = {
   toleranceSeconds?: number;
 };
 export type TransitionInfo = {
+  actIndex?: number;
   cost: number;
   semitones: number;
   performanceKey: string;
@@ -90,6 +91,7 @@ export type Entry = {
   transitionLocked: boolean;
   anchor?: Anchor;
   section?: "start" | "middle" | "end";
+  breakAfter?: boolean;
 };
 export type Brief = {
   mode: "all";

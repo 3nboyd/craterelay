@@ -382,10 +382,23 @@ export function App() {
     editDraft(next);
   }
   function setEntry(id: string, value: Partial<Entry>) {
+    const endpoint =
+      value.anchor?.kind === "progress" &&
+      [0, 100].includes(Number(value.anchor.value))
+        ? Number(value.anchor.value)
+        : null;
     patch({
-      draft: workspace.draft.map((e) =>
-        e.trackId === id ? { ...e, ...value } : e,
-      ),
+      draft: workspace.draft.map((entry) => {
+        if (entry.trackId === id) return { ...entry, ...value };
+        if (
+          endpoint !== null &&
+          entry.anchor?.kind === "progress" &&
+          Number(entry.anchor.value) === endpoint
+        ) {
+          return { ...entry, anchor: undefined };
+        }
+        return entry;
+      }),
     });
   }
   function drop(e: React.DragEvent, index?: number) {
@@ -827,6 +840,164 @@ export function App() {
               </div>
             </header>
             <div className="workspace-grid">
+              <section
+                className="set-panel"
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => drop(e)}
+              >
+                <div className="panel-heading">
+                  <div>
+                    <h2>
+                      Your set<span>{workspace.draft.length} tracks</span>
+                    </h2>
+                  </div>
+                  <div className="row-actions">
+                    <button
+                      className="button engine-button"
+                      title="Optimize the selected tracks or current source while keeping anchors and locks"
+                      disabled={generating}
+                      onClick={generate}
+                    >
+                      <Sparkles size={15} />
+                      {generating ? "Generating…" : "Generate"}
+                      <ChevronRight size={14} />
+                    </button>
+                    <button
+                      className="icon"
+                      disabled={!history.length}
+                      title="Undo"
+                      aria-label="Undo"
+                      onClick={undo}
+                    >
+                      <Undo2 size={17} />
+                    </button>
+                  </div>
+                </div>
+                <div className="set-summary">
+                  <span title="Based on your mixing pace in Settings">
+                    <Clock3 size={13} />≈ {duration(total * playFraction)}
+                    <small>
+                      estimated set · {Math.round(playFraction * 100)}% pace
+                      {unknownDuration ? " · incomplete" : ""}
+                    </small>
+                  </span>
+                  <span>
+                    <Clock3 size={13} />
+                    {duration(total)}{" "}
+                    <small>
+                      full-track sum{unknownDuration ? " · incomplete" : ""}
+                    </small>
+                  </span>
+                  <span>
+                    {workspace.draft.filter((e) => e.locked || e.anchor).length}{" "}
+                    pinned
+                    <Pin size={12} />
+                  </span>
+                </div>
+                <SetGraph
+                  entries={workspace.draft}
+                  byId={byId}
+                  elapsed={elapsed}
+                  showArtwork={preferences.showArtwork}
+                  playingId={player.playing ? player.track?.id || null : null}
+                  onPreview={player.toggle}
+                  onInspect={setInspect}
+                  onChangeEntry={setEntry}
+                  onMove={move}
+                  onRemove={(id) =>
+                    editDraft(workspace.draft.filter((e) => e.trackId !== id))
+                  }
+                  onDrop={drop}
+                  must={must}
+                  onMust={(id) => toggleRule(id, "mustPlay")}
+                  notify={notify}
+                />
+                <div className="set-health">
+                  <span>
+                    {missingMust
+                      ? `${missingMust} must-play ${missingMust === 1 ? "missing" : "tracks missing"}`
+                      : excludedInSet
+                        ? `${excludedInSet} excluded tracks in set`
+                        : workspace.draft.length
+                          ? workspace.plan
+                            ? `Optimized draft · cost ${workspace.plan.score.toFixed(2)}`
+                            : "Manual order"
+                          : "Ready for your first track"}
+                  </span>
+                  <button
+                    className="set-preferences-link"
+                    onClick={() => setView("settings")}
+                    title="Adjust transition priorities and mixing pace"
+                  >
+                    <Settings size={13} /> Priorities & pace
+                  </button>
+                </div>
+                {workspace.plan && (
+                  <details className="plan-details">
+                    <summary>Why this order</summary>
+                    <ul>
+                      {workspace.plan.notes.map((note, index) => (
+                        <li key={index}>{note}</li>
+                      ))}
+                    </ul>
+                    <ol>
+                      {workspace.draft.map((entry, index) => (
+                        <li key={entry.trackId}>
+                          <strong>{byId.get(entry.trackId)?.title}</strong>
+                          {index === 0 ||
+                          workspace.draft[index - 1].breakAfter ? (
+                            <span>
+                              {index === 0 ? "Opener" : "Act opener"} · cost{" "}
+                              {entry.transitionInfo?.cost.toFixed(2)}
+                            </span>
+                          ) : (
+                            <span>
+                              {entry.transitionInfo?.keyRelation} ·{" "}
+                              {entry.transitionInfo?.bpmChangePercent === null
+                                ? "unknown BPM"
+                                : `${entry.transitionInfo?.bpmChangePercent?.toFixed(1)}% BPM gap`}{" "}
+                              · cost {entry.transitionInfo?.cost.toFixed(2)}
+                            </span>
+                          )}
+                          {entry.transitionInfo && (
+                            <span>
+                              Weighted costs: tempo{" "}
+                              {entry.transitionInfo.tempoCost.toFixed(2)}
+                              {" · "}key{" "}
+                              {entry.transitionInfo.keyCost.toFixed(2)}
+                              {Boolean(entry.transitionInfo.sectionCost) &&
+                                ` · section ${entry.transitionInfo.sectionCost!.toFixed(2)}`}
+                              {Boolean(entry.semitones) &&
+                                ` · key shift ${(entry.transitionInfo.shiftCost ?? Math.abs(entry.semitones!) * 0.5).toFixed(2)}`}
+                            </span>
+                          )}
+                          {Boolean(entry.semitones) && (
+                            <span>
+                              Controller key shift:{" "}
+                              {entry.semitones! > 0 ? "+" : ""}
+                              {entry.semitones} semitone
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ol>
+                    <p>
+                      {workspace.plan.stats.states} states ·{" "}
+                      {workspace.plan.stats.edgesScored} scored candidate edges
+                      · {workspace.plan.stats.backtracks} backtracks
+                      {workspace.plan.stats.optimizationChecks !==
+                        undefined && (
+                        <>
+                          {" "}
+                          · {workspace.plan.stats.improvements ?? 0}{" "}
+                          improvements from{" "}
+                          {workspace.plan.stats.optimizationChecks} checks
+                        </>
+                      )}
+                    </p>
+                  </details>
+                )}
+              </section>
               <section className="library-panel">
                 <div className="panel-heading">
                   <div>
@@ -1013,169 +1184,6 @@ export function App() {
                   </button>
                 </footer>
               </section>
-              <section
-                className="set-panel"
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => drop(e)}
-              >
-                <div className="panel-heading">
-                  <div>
-                    <h2>
-                      Your set<span>{workspace.draft.length} tracks</span>
-                    </h2>
-                  </div>
-                  <div className="row-actions">
-                    <button
-                      className="icon"
-                      disabled={!history.length}
-                      title="Undo"
-                      aria-label="Undo"
-                      onClick={undo}
-                    >
-                      <Undo2 size={17} />
-                    </button>
-                  </div>
-                </div>
-                <div className="set-summary">
-                  <span title="Based on your mixing pace in Settings">
-                    <Clock3 size={13} />≈ {duration(total * playFraction)}
-                    <small>
-                      estimated set · {Math.round(playFraction * 100)}% pace
-                      {unknownDuration ? " · incomplete" : ""}
-                    </small>
-                  </span>
-                  <span>
-                    <Clock3 size={13} />
-                    {duration(total)}{" "}
-                    <small>
-                      full-track sum{unknownDuration ? " · incomplete" : ""}
-                    </small>
-                  </span>
-                  <span>
-                    {workspace.draft.filter((e) => e.locked || e.anchor).length}{" "}
-                    pinned
-                    <Pin size={12} />
-                  </span>
-                </div>
-                <SetGraph
-                  entries={workspace.draft}
-                  byId={byId}
-                  elapsed={elapsed}
-                  showArtwork={preferences.showArtwork}
-                  playingId={player.playing ? player.track?.id || null : null}
-                  onPreview={player.toggle}
-                  onInspect={setInspect}
-                  onChangeEntry={setEntry}
-                  onMove={move}
-                  onRemove={(id) =>
-                    editDraft(workspace.draft.filter((e) => e.trackId !== id))
-                  }
-                  onDrop={drop}
-                  must={must}
-                  onMust={(id) => toggleRule(id, "mustPlay")}
-                  notify={notify}
-                />
-                <div className="set-health">
-                  <span>
-                    {missingMust
-                      ? `${missingMust} must-play ${missingMust === 1 ? "missing" : "tracks missing"}`
-                      : excludedInSet
-                        ? `${excludedInSet} excluded tracks in set`
-                        : workspace.draft.length
-                          ? workspace.plan
-                            ? `Optimized draft · cost ${workspace.plan.score.toFixed(2)}`
-                            : "Manual order"
-                          : "Ready for your first track"}
-                  </span>
-                  <button
-                    className="set-preferences-link"
-                    onClick={() => setView("settings")}
-                    title="Adjust transition priorities and mixing pace"
-                  >
-                    <Settings size={13} /> Priorities & pace
-                  </button>
-                </div>
-                {workspace.plan && (
-                  <details className="plan-details">
-                    <summary>Why this order</summary>
-                    <ul>
-                      {workspace.plan.notes.map((note, index) => (
-                        <li key={index}>{note}</li>
-                      ))}
-                    </ul>
-                    <ol>
-                      {workspace.draft.map((entry, index) => (
-                        <li key={entry.trackId}>
-                          <strong>{byId.get(entry.trackId)?.title}</strong>
-                          {index === 0 ? (
-                            <span>
-                              Opener · cost{" "}
-                              {entry.transitionInfo?.cost.toFixed(2)}
-                            </span>
-                          ) : (
-                            <span>
-                              {entry.transitionInfo?.keyRelation} ·{" "}
-                              {entry.transitionInfo?.bpmChangePercent === null
-                                ? "unknown BPM"
-                                : `${entry.transitionInfo?.bpmChangePercent?.toFixed(1)}% BPM gap`}{" "}
-                              · cost {entry.transitionInfo?.cost.toFixed(2)}
-                            </span>
-                          )}
-                          {entry.transitionInfo && (
-                            <span>
-                              Weighted costs: tempo{" "}
-                              {entry.transitionInfo.tempoCost.toFixed(2)}
-                              {" · "}key{" "}
-                              {entry.transitionInfo.keyCost.toFixed(2)}
-                              {Boolean(entry.transitionInfo.sectionCost) &&
-                                ` · section ${entry.transitionInfo.sectionCost!.toFixed(2)}`}
-                              {Boolean(entry.semitones) &&
-                                ` · key shift ${(entry.transitionInfo.shiftCost ?? Math.abs(entry.semitones!) * 0.5).toFixed(2)}`}
-                            </span>
-                          )}
-                          {Boolean(entry.semitones) && (
-                            <span>
-                              Controller key shift:{" "}
-                              {entry.semitones! > 0 ? "+" : ""}
-                              {entry.semitones} semitone
-                            </span>
-                          )}
-                        </li>
-                      ))}
-                    </ol>
-                    <p>
-                      {workspace.plan.stats.states} states ·{" "}
-                      {workspace.plan.stats.edgesScored} scored candidate edges
-                      · {workspace.plan.stats.backtracks} backtracks
-                      {workspace.plan.stats.optimizationChecks !==
-                        undefined && (
-                        <>
-                          {" "}
-                          · {workspace.plan.stats.improvements ?? 0}{" "}
-                          improvements from{" "}
-                          {workspace.plan.stats.optimizationChecks} checks
-                        </>
-                      )}
-                    </p>
-                  </details>
-                )}
-                <footer className="set-footer">
-                  <div>
-                    <span className="engine-dot" />
-                    <span>Manual order</span>
-                  </div>
-                  <button
-                    className="button engine-button"
-                    title="Optimize the selected tracks or current source while keeping anchors and locks"
-                    disabled={generating}
-                    onClick={generate}
-                  >
-                    <Sparkles size={15} />
-                    {generating ? "Generating…" : "Generate"}
-                    <ChevronRight size={14} />
-                  </button>
-                </footer>
-              </section>
             </div>
           </>
         )}
@@ -1190,7 +1198,7 @@ export function App() {
               ? "DEMO DATA · NO AUDIO"
               : `${library.report?.format === "VirtualDJ_Database" ? "VIRTUALDJ" : library.report?.format === "DJ_PLAYLISTS" ? "REKORDBOX" : library.report ? "CSV LIBRARY" : "NO LIBRARY"} · SOURCES READ ONLY`}
           </span>
-          <span>CRATE RELAY / 0.3.1</span>
+          <span>CRATE RELAY / 0.4.0</span>
         </div>
       </main>
       {toast && (
@@ -1393,10 +1401,11 @@ export function App() {
                 <strong>Build your set.</strong>
                 <p>
                   Add tracks, drag to reorder, or use Alt + left/right arrow
-                  keys. Choose Start, Middle or End on a song, or place the
-                  selected group from the library. These are loose section
-                  preferences; pins and locks take priority. Click a pinned
-                  label to edit its time.
+                  keys. Use a song’s ⋯ menu for anchors, section preferences,
+                  locks and act breaks. First song and Last song are exact
+                  anchors; Start, Middle and End are flexible. Add an act break
+                  for a deliberate stop or echo out; the next act is planned
+                  separately. This is a performance cue, not an audio effect.
                 </p>
               </li>
               <li>

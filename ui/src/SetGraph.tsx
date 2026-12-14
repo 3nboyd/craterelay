@@ -1,29 +1,28 @@
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  ArrowLeft,
-  ArrowRight,
   Check,
   Flag,
   Link2,
   LockKeyhole,
-  Unlock,
+  MoreHorizontal,
   Pause,
   Pin,
   Play,
-  X,
 } from "lucide-react";
+import { createPortal } from "react-dom";
 import type { Anchor, Entry, Track } from "./types";
 import { duration } from "./types";
 import { Artwork } from "./Artwork";
-import { SegmentedControl } from "./SegmentedControl";
+import { Modal } from "./Modal";
+
 type Props = {
   entries: Entry[];
   byId: Map<string, Track>;
   elapsed: number[];
   showArtwork: boolean;
   playingId: string | null;
-  onPreview: (t: Track) => void;
-  onInspect: (t: Track) => void;
+  onPreview: (track: Track) => void;
+  onInspect: (track: Track) => void;
   onChangeEntry: (id: string, value: Partial<Entry>) => void;
   onMove: (from: number, to: number) => void;
   onRemove: (id: string) => void;
@@ -53,120 +52,153 @@ export function SetGraph({
     kind: Anchor["kind"];
     value: string;
   } | null>(null);
-  const bpms = entries
-    .map((e) => byId.get(e.trackId)?.bpm)
-    .filter((b): b is number => typeof b === "number" && Number.isFinite(b));
-  const low = bpms.length ? Math.floor((Math.min(...bpms) - 5) / 10) * 10 : 100;
-  const high = bpms.length
-    ? Math.max(low + 20, Math.ceil((Math.max(...bpms) + 5) / 10) * 10)
-    : 140;
-  const cardWidth = 238,
-    step = 280,
-    width = Math.max(780, 90 + Math.max(entries.length, 3) * step);
-  const axisY = (bpm: number) => 100 + ((high - bpm) / (high - low)) * 200;
-  const nodes = entries.map((e, i) => ({
-    entry: e,
-    track: byId.get(e.trackId),
-    x: 70 + i * step,
-    y: byId.get(e.trackId)?.bpm ? axisY(byId.get(e.trackId)!.bpm!) - 65 : 350,
-  }));
-  function openEditor(e: Entry, index: number) {
+  const [menu, setMenu] = useState<{
+    id: string;
+    x: number;
+    y: number;
+    anchors: boolean;
+  } | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const activeIndex = entries.findIndex((entry) => entry.trackId === menu?.id);
+  const activeEntry = entries[activeIndex];
+  const activeTrack = activeEntry && byId.get(activeEntry.trackId);
+  useEffect(() => {
+    if (!menu) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !menuRef.current?.contains(event.target) &&
+        !triggerRef.current?.contains(event.target)
+      )
+        setMenu(null);
+    };
+    const closeEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setMenu(null);
+        triggerRef.current?.focus();
+      }
+    };
+    const closeResize = () => setMenu(null);
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("keydown", closeEscape);
+    window.addEventListener("resize", closeResize);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("keydown", closeEscape);
+      window.removeEventListener("resize", closeResize);
+    };
+  }, [menu?.id]);
+  useLayoutEffect(() => {
+    if (!menuRef.current || !menu) return;
+    const bounds = menuRef.current.getBoundingClientRect();
+    menuRef.current.style.left = `${Math.max(8, Math.min(menu.x, window.innerWidth - bounds.width - 8))}px`;
+    menuRef.current.style.top = `${Math.max(8, Math.min(menu.y, window.innerHeight - bounds.height - 8))}px`;
+    menuRef.current.querySelector<HTMLButtonElement>("button")?.focus();
+  }, [menu?.id, menu?.anchors]);
+  function openEditor(entry: Entry, index: number) {
+    setMenu(null);
     setEditor({
-      id: e.trackId,
-      kind: e.anchor?.kind || "position",
-      value: e.anchor?.value || String(index + 1),
+      id: entry.trackId,
+      kind: entry.anchor?.kind || "position",
+      value: entry.anchor?.value || String(index + 1),
     });
-  }
-  function pin(e: Entry, index: number) {
-    if (e.anchor) {
-      onChangeEntry(e.trackId, { anchor: undefined });
-      if (editor?.id === e.trackId) setEditor(null);
-    } else {
-      onChangeEntry(e.trackId, {
-        anchor: { kind: "position", value: String(index + 1) },
-      });
-      setEditor({ id: e.trackId, kind: "position", value: String(index + 1) });
-    }
   }
   function apply() {
     if (!editor) return;
-    const index = entries.findIndex((e) => e.trackId === editor.id);
-    const v = editor.value.trim();
-    const kind = editor.kind;
+    const index = entries.findIndex((entry) => entry.trackId === editor.id);
+    const value = editor.value.trim();
     const valid =
-      kind === "position"
-        ? Number(v) === index + 1
-        : kind === "progress"
-          ? v !== "" && Number(v) >= 0 && Number(v) <= 100
-          : /^\d+:[0-5]\d$/.test(v);
+      editor.kind === "position"
+        ? Number(value) === index + 1
+        : editor.kind === "progress"
+          ? value !== "" && Number(value) >= 0 && Number(value) <= 100
+          : /^\d+:[0-5]\d$/.test(value);
     if (!valid) {
-      notify("Enter a valid time, percentage, or current slot.");
+      notify("Enter a valid elapsed time, percentage, or current slot.");
       return;
     }
-    onChangeEntry(editor.id, { anchor: { kind, value: v } });
+    const previous = entries.find(
+      (entry) => entry.trackId === editor.id,
+    )?.anchor;
+    const tolerance =
+      editor.kind === "elapsed" && previous?.kind === "elapsed"
+        ? previous.toleranceSeconds
+        : undefined;
+    onChangeEntry(editor.id, {
+      anchor: {
+        kind: editor.kind,
+        value,
+        ...(tolerance !== undefined ? { toleranceSeconds: tolerance } : {}),
+      },
+    });
     setEditor(null);
   }
+  function anchorLabel(anchor: Anchor) {
+    if (anchor.kind === "position") return `Slot ${anchor.value}`;
+    if (anchor.kind === "elapsed") return `${anchor.value} into set`;
+    return Number(anchor.value) === 0
+      ? "First song"
+      : Number(anchor.value) === 100
+        ? "Last song"
+        : `${anchor.value}%`;
+  }
+  function action(callback: () => void) {
+    callback();
+    setMenu(null);
+  }
+  const bpms = entries
+    .map((entry) => byId.get(entry.trackId)?.bpm)
+    .filter(
+      (bpm): bpm is number => typeof bpm === "number" && Number.isFinite(bpm),
+    );
+  const low = Math.min(...bpms, 100),
+    high = Math.max(...bpms, 140);
+  const cardWidth = 220;
+  let nextX = 18,
+    act = 1;
+  const nodes = entries.map((entry, index) => {
+    const track = byId.get(entry.trackId);
+    const node = {
+      entry,
+      track,
+      index,
+      act,
+      x: nextX,
+      y: track?.bpm ? 10 + ((high - track.bpm) / (high - low || 1)) * 12 : 22,
+    };
+    nextX += cardWidth + (entry.breakAfter ? 104 : 30);
+    if (entry.breakAfter && index < entries.length - 1) act++;
+    return node;
+  });
+  const width = Math.max(760, nextX);
   return (
     <div className="graph-workspace">
-      <div className="graph-guide">
-        <span title="Section choices aim at the first, middle or final third. Pins and locks take priority.">
-          Sections are flexible
-        </span>
-        <span>
-          <Pin size={12} /> Pin a moment
-        </span>
-        <span>
-          <Link2 size={12} /> Keep a pair
-        </span>
-        <span>Drag to reorder · Alt + ← / →</span>
-      </div>
       <div
         className="graph-scroll"
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.stopPropagation();
-          onDrop(e);
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.stopPropagation();
+          onDrop(event);
         }}
       >
         <div className="set-graph" style={{ width }}>
           <svg
             className="graph-lines"
             width={width}
-            height="470"
-            aria-label="Track BPM by running order"
+            height="200"
+            aria-label="Track running order"
           >
-            {[0, 1, 2, 3, 4].map((i) => {
-              const bpm = high - ((high - low) * i) / 4;
-              const y = axisY(bpm);
-              return (
-                <g key={i}>
-                  <line
-                    x1="55"
-                    x2={width - 20}
-                    y1={y}
-                    y2={y}
-                    stroke="#30383c"
-                    strokeDasharray="3 7"
-                  />
-                  <text x="16" y={y + 4} fill="#91a0a8" fontSize="12">
-                    {Math.round(bpm)}
-                  </text>
-                </g>
-              );
-            })}
-            <text x="16" y="53" fill="#9eabb2" fontSize="11">
-              BPM
-            </text>
-            {nodes.slice(0, -1).map((node, i) => {
-              const next = nodes[i + 1];
-              const y1 = node.y + 65,
-                y2 = next.y + 65;
+            {nodes.slice(0, -1).map((node, index) => {
+              if (node.entry.breakAfter) return null;
+              const next = nodes[index + 1];
               return (
                 <path
                   key={node.entry.trackId}
-                  d={`M ${node.x + cardWidth} ${y1} C ${node.x + cardWidth + 24} ${y1}, ${next.x - 24} ${y2}, ${next.x} ${y2}`}
+                  d={`M ${node.x + cardWidth} ${node.y + 83} C ${node.x + cardWidth + 15} ${node.y + 83}, ${next.x - 15} ${next.y + 83}, ${next.x} ${next.y + 83}`}
                   fill="none"
-                  stroke={node.entry.transitionLocked ? "#caf574" : "#5c7162"}
+                  stroke={node.entry.transitionLocked ? "#caf574" : "#536858"}
                   strokeWidth={node.entry.transitionLocked ? 3 : 2}
                 />
               );
@@ -174,32 +206,25 @@ export function SetGraph({
           </svg>
           {!entries.length && (
             <div className="empty-graph">
-              <h3>Drop tracks onto the graph</h3>
-              <p>Use the pin beside any track to add an anchor.</p>
-              <div>
-                {["Opener", "Next track", "Closer"].map((name, i) => (
-                  <div key={name} className="empty-graph-slot">
-                    <span>0{i + 1}</span>
-                    <Pin size={20} />
-                    <strong>{name}</strong>
-                  </div>
-                ))}
-              </div>
+              <h3>Your set starts here</h3>
+              <p>Add selected songs or drag them up from your library.</p>
             </div>
           )}
-          {nodes.map(({ entry: e, track: t, x, y }, index) =>
-            !t ? null : (
+          {nodes.map(({ entry, track, index, x, y, act: actNumber }) =>
+            !track ? null : (
               <article
-                className={`graph-card ${e.anchor ? "anchored" : ""}`}
-                key={e.trackId}
-                data-section={e.section}
+                className={`graph-card ${entry.anchor ? "anchored" : ""}`}
+                key={entry.trackId}
+                data-track-id={entry.trackId}
+                data-section={entry.section}
+                data-act={actNumber}
                 style={{ left: x, top: y, width: cardWidth }}
-                draggable={!e.locked && e.anchor?.kind !== "position"}
+                draggable={!entry.locked && entry.anchor?.kind !== "position"}
                 onDragStart={(event) => {
                   event.stopPropagation();
                   event.dataTransfer.setData(
                     "application/x-crate-track",
-                    e.trackId,
+                    entry.trackId,
                   );
                 }}
                 onDragOver={(event) => event.preventDefault()}
@@ -208,7 +233,7 @@ export function SetGraph({
                   onDrop(event, index);
                 }}
                 tabIndex={0}
-                aria-label={`Set position ${index + 1}: ${t.title}`}
+                aria-label={`Set position ${index + 1}: ${track.title}`}
                 onKeyDown={(event) => {
                   if (
                     event.altKey &&
@@ -225,243 +250,431 @@ export function SetGraph({
                   </span>
                   <span
                     className="graph-time"
-                    title="Estimated start at your usual mixing pace"
+                    title="Estimated start at your mixing pace"
                   >
                     ≈ {duration(elapsed[index])}
                   </span>
                   <button
-                    className={`icon ${e.locked ? "enabled" : ""}`}
-                    title={
-                      e.locked
-                        ? "Unlock position"
-                        : "Lock this position during generation"
-                    }
-                    aria-pressed={e.locked}
-                    aria-label={`${e.locked ? "Unlock" : "Lock"} position ${index + 1}`}
-                    onClick={() =>
-                      onChangeEntry(e.trackId, { locked: !e.locked })
-                    }
+                    className="icon track-options-trigger"
+                    aria-label={`More options for ${track.title}`}
+                    aria-haspopup="menu"
+                    aria-expanded={menu?.id === entry.trackId}
+                    onClick={(event) => {
+                      const bounds =
+                        event.currentTarget.getBoundingClientRect();
+                      triggerRef.current = event.currentTarget;
+                      setMenu(
+                        menu?.id === entry.trackId
+                          ? null
+                          : {
+                              id: entry.trackId,
+                              x: bounds.right - 258,
+                              y: bounds.bottom + 5,
+                              anchors: false,
+                            },
+                      );
+                    }}
                   >
-                    {e.locked ? (
-                      <LockKeyhole size={14} />
-                    ) : (
-                      <Unlock size={14} />
-                    )}
-                  </button>
-                  <button
-                    className="icon"
-                    aria-label={`Remove ${t.title} from set`}
-                    onClick={() => onRemove(e.trackId)}
-                  >
-                    <X size={14} />
+                    <MoreHorizontal size={18} />
                   </button>
                 </div>
                 <div className="graph-song">
-                  {showArtwork && <Artwork track={t} />}
-                  <button className="graph-name" onClick={() => onInspect(t)}>
-                    <strong>{t.title}</strong>
-                    <span>{t.artist || "Unknown artist"}</span>
+                  {showArtwork && <Artwork track={track} />}
+                  <button
+                    className="graph-name"
+                    onClick={() => onInspect(track)}
+                  >
+                    <strong>{track.title}</strong>
+                    <span>{track.artist || "Unknown artist"}</span>
                   </button>
                 </div>
                 <div className="graph-metadata">
                   <strong>
-                    {t.bpm ? Number(t.bpm.toFixed(1)) : "—"}
+                    {track.bpm ? Number(track.bpm.toFixed(1)) : "—"}
                     <small>BPM</small>
                   </strong>
                   <span
                     className="graph-key"
                     title={
-                      e.semitones
-                        ? `Original: ${t.key}. Shift ${e.semitones > 0 ? "+" : ""}${e.semitones} semitone on your controller.`
-                        : t.key
+                      entry.semitones
+                        ? `Original ${track.key}; controller shift ${entry.semitones} semitone`
+                        : track.key
                     }
                   >
-                    {e.semitones ? e.performanceKey : t.key || "Unknown key"}
+                    {entry.semitones ? entry.performanceKey : track.key || "—"}
                   </span>
-                  {Boolean(e.semitones) && (
+                  {Boolean(entry.semitones) && (
                     <span className="key-shift">
-                      {e.semitones! > 0 ? "+" : ""}
-                      {e.semitones} st
+                      {entry.semitones! > 0 ? "+" : ""}
+                      {entry.semitones} st
                     </span>
                   )}
                   <button
                     className="track-play"
-                    aria-label={`Preview set track ${t.title}`}
-                    onClick={() => onPreview(t)}
+                    aria-label={`Preview set track ${track.title}`}
+                    onClick={() => onPreview(track)}
                   >
-                    {playingId === t.id ? (
+                    {playingId === track.id ? (
                       <Pause size={15} fill="currentColor" />
                     ) : (
                       <Play size={15} fill="currentColor" />
                     )}
                   </button>
                 </div>
-                <div className="graph-actions">
-                  <button
-                    className={`pin-track ${e.anchor ? "enabled" : ""}`}
-                    aria-label={`${e.anchor ? "Unpin" : "Pin"} ${t.title}`}
-                    aria-pressed={Boolean(e.anchor)}
-                    onClick={() => pin(e, index)}
-                  >
-                    <Pin size={14} />
-                    {e.anchor ? "Pinned" : "Pin here"}
-                  </button>
-                  <button
-                    className={must.has(t.id) ? "icon enabled" : "icon"}
-                    aria-label={`Toggle must-play ${t.title}`}
-                    title="Must play"
-                    onClick={() => onMust(t.id)}
-                  >
-                    <Flag size={13} />
-                  </button>
-                  <button
-                    className="icon"
-                    aria-label={`Move ${t.title} left`}
-                    disabled={index === 0}
-                    onClick={() => onMove(index, index - 1)}
-                  >
-                    <ArrowLeft size={14} />
-                  </button>
-                  <button
-                    className="icon"
-                    aria-label={`Move ${t.title} right`}
-                    disabled={index === entries.length - 1}
-                    onClick={() => onMove(index, index + 1)}
-                  >
-                    <ArrowRight size={14} />
-                  </button>
-                </div>
-                <SegmentedControl
-                  compact
-                  label={`Section for ${t.title}`}
-                  value={e.section || ""}
-                  options={[
-                    { value: "start", label: "Start" },
-                    { value: "middle", label: "Middle" },
-                    { value: "end", label: "End" },
-                    {
-                      value: "clear",
-                      label: "Clear",
-                      title: "Clear section preference",
-                    },
-                  ]}
-                  onChange={(section) =>
-                    onChangeEntry(e.trackId, {
-                      section:
-                        section === "start" ||
-                        section === "middle" ||
-                        section === "end"
-                          ? section
-                          : undefined,
-                    })
-                  }
-                />
-                {e.anchor && (
-                  <button
-                    className="graph-anchor-label"
-                    aria-label={`Edit anchor for ${t.title}`}
-                    onClick={() => openEditor(e, index)}
-                  >
-                    <Pin size={12} />
-                    {e.anchor.kind === "position"
-                      ? `Slot ${e.anchor.value}`
-                      : e.anchor.kind === "elapsed"
-                        ? `${e.anchor.value} into set`
-                        : `${e.anchor.value}%`}
-                  </button>
-                )}
-                {index < entries.length - 1 && (
-                  <button
-                    className={`graph-pair ${e.transitionLocked ? "enabled" : ""}`}
-                    aria-label={`${e.transitionLocked ? "Unlock" : "Lock"} pair after ${t.title}`}
-                    aria-pressed={e.transitionLocked}
-                    title={
-                      e.transitionLocked
-                        ? "Unlock this pair"
-                        : "Keep these two tracks together"
-                    }
-                    onClick={() =>
-                      onChangeEntry(e.trackId, {
-                        transitionLocked: !e.transitionLocked,
-                      })
-                    }
-                  >
-                    <Link2 size={13} />
-                    {e.transitionLocked ? "Pair locked" : "Lock pair"}
-                  </button>
+                {(entry.anchor ||
+                  entry.locked ||
+                  entry.transitionLocked ||
+                  entry.section ||
+                  must.has(entry.trackId)) && (
+                  <div className="graph-badges">
+                    {entry.anchor && (
+                      <button
+                        className="anchor-badge"
+                        aria-label={`Edit anchor for ${track.title}`}
+                        onClick={() => openEditor(entry, index)}
+                      >
+                        <Pin size={10} />
+                        {anchorLabel(entry.anchor)}
+                      </button>
+                    )}
+                    {entry.locked && (
+                      <span title="Position locked">
+                        <LockKeyhole size={10} />
+                      </span>
+                    )}
+                    {entry.transitionLocked && (
+                      <span title="Next pair locked">
+                        <Link2 size={10} />
+                      </span>
+                    )}
+                    {must.has(entry.trackId) && (
+                      <span title="Must play">
+                        <Flag size={10} />
+                      </span>
+                    )}
+                    {entry.section && (
+                      <span className="section-badge">
+                        {entry.section[0].toUpperCase() +
+                          entry.section.slice(1)}
+                      </span>
+                    )}
+                  </div>
                 )}
               </article>
             ),
           )}
-          {bpms.length < entries.length && (
-            <div className="unknown-bpm-label">Unknown BPM</div>
-          )}
+          {nodes
+            .filter((node) => node.entry.breakAfter)
+            .map((node) => (
+              <div
+                className="act-divider"
+                key={`break-${node.entry.trackId}`}
+                style={{ left: node.x + cardWidth + 13 }}
+                role="separator"
+                aria-label={`Act break after ${node.track?.title}`}
+              >
+                <span>Stop / echo out</span>
+                <strong>
+                  {node.index < entries.length - 1
+                    ? `Act ${node.act + 1}`
+                    : "End of act"}
+                </strong>
+                <small>Performance cue</small>
+              </div>
+            ))}
         </div>
       </div>
-      {editor && entries.some((e) => e.trackId === editor.id) && (
-        <form
-          className="inline-anchor"
-          onSubmit={(e) => {
-            e.preventDefault();
-            apply();
-          }}
-        >
-          <div>
-            <Pin size={17} />
-            <strong>{byId.get(editor.id)?.title}</strong>
-          </div>
-          <label>
-            Anchor at
-            <select
-              aria-label="Anchor type"
-              value={editor.kind}
-              onChange={(event) => {
-                const kind = event.target.value as Anchor["kind"];
-                const index = entries.findIndex((e) => e.trackId === editor.id);
-                setEditor({
-                  ...editor,
-                  kind,
-                  value:
-                    kind === "position"
-                      ? String(index + 1)
-                      : kind === "elapsed"
-                        ? duration(elapsed[index])
-                        : "50",
-                });
+      {menu &&
+        activeEntry &&
+        activeTrack &&
+        createPortal(
+          <div
+            ref={menuRef}
+            className="track-menu"
+            role="menu"
+            aria-label={`Options for ${activeTrack.title}`}
+            style={{ position: "fixed", left: menu.x, top: menu.y }}
+            onKeyDown={(event) => {
+              const items = Array.from(
+                event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                  'button[role^="menuitem"]:not(:disabled)',
+                ),
+              );
+              const current = items.indexOf(
+                document.activeElement as HTMLButtonElement,
+              );
+              let next = current;
+              if (event.key === "ArrowDown")
+                next = (current + 1) % items.length;
+              else if (event.key === "ArrowUp")
+                next = (current - 1 + items.length) % items.length;
+              else if (event.key === "Home") next = 0;
+              else if (event.key === "End") next = items.length - 1;
+              else if (event.key === "Tab") {
+                setMenu(null);
+                return;
+              } else return;
+              event.preventDefault();
+              items[next]?.focus();
+            }}
+          >
+            <div className="track-menu-title">{activeTrack.title}</div>
+            <button
+              role="menuitem"
+              aria-label="Anchors"
+              aria-expanded={menu.anchors}
+              onClick={() => setMenu({ ...menu, anchors: !menu.anchors })}
+            >
+              Anchors <span>›</span>
+            </button>
+            {menu.anchors && (
+              <div className="anchor-submenu" role="group" aria-label="Anchors">
+                <button
+                  role="menuitem"
+                  onClick={() =>
+                    action(() =>
+                      onChangeEntry(activeEntry.trackId, {
+                        anchor: { kind: "progress", value: "0" },
+                      }),
+                    )
+                  }
+                >
+                  First song
+                </button>
+                <button
+                  role="menuitem"
+                  onClick={() =>
+                    action(() =>
+                      onChangeEntry(activeEntry.trackId, {
+                        anchor: { kind: "progress", value: "100" },
+                      }),
+                    )
+                  }
+                >
+                  Last song
+                </button>
+                <button
+                  role="menuitem"
+                  onClick={() =>
+                    action(() =>
+                      onChangeEntry(activeEntry.trackId, {
+                        anchor: {
+                          kind: "position",
+                          value: String(activeIndex + 1),
+                        },
+                      }),
+                    )
+                  }
+                >
+                  Pin here
+                </button>
+                <button
+                  role="menuitem"
+                  onClick={() => openEditor(activeEntry, activeIndex)}
+                >
+                  Choose position or time…
+                </button>
+                <button
+                  role="menuitem"
+                  disabled={!activeEntry.anchor}
+                  onClick={() =>
+                    action(() =>
+                      onChangeEntry(activeEntry.trackId, { anchor: undefined }),
+                    )
+                  }
+                >
+                  Clear anchor
+                </button>
+              </div>
+            )}
+            <div
+              className="menu-placement"
+              role="group"
+              aria-label="Prefer section"
+            >
+              <span>Prefer section</span>
+              {(["start", "middle", "end"] as const).map((section) => (
+                <button
+                  role="menuitemcheckbox"
+                  key={section}
+                  aria-checked={activeEntry.section === section}
+                  onClick={() =>
+                    action(() =>
+                      onChangeEntry(activeEntry.trackId, { section }),
+                    )
+                  }
+                >
+                  {section[0].toUpperCase() + section.slice(1)}
+                  {activeEntry.section === section && <Check size={12} />}
+                </button>
+              ))}
+              {activeEntry.section && (
+                <button
+                  role="menuitem"
+                  onClick={() =>
+                    action(() =>
+                      onChangeEntry(activeEntry.trackId, {
+                        section: undefined,
+                      }),
+                    )
+                  }
+                >
+                  Clear section
+                </button>
+              )}
+            </div>
+            <button
+              role="menuitemcheckbox"
+              aria-checked={must.has(activeEntry.trackId)}
+              onClick={() => action(() => onMust(activeEntry.trackId))}
+            >
+              Must play {must.has(activeEntry.trackId) && <Check size={13} />}
+            </button>
+            <button
+              role="menuitemcheckbox"
+              aria-checked={activeEntry.locked}
+              onClick={() =>
+                action(() =>
+                  onChangeEntry(activeEntry.trackId, {
+                    locked: !activeEntry.locked,
+                  }),
+                )
+              }
+            >
+              {activeEntry.locked ? "Unlock position" : "Lock position"}
+            </button>
+            {activeIndex < entries.length - 1 && (
+              <button
+                role="menuitemcheckbox"
+                aria-checked={activeEntry.transitionLocked}
+                onClick={() => {
+                  if (activeEntry.breakAfter && !activeEntry.transitionLocked) {
+                    notify(
+                      "Remove the act break before locking a pair across it.",
+                    );
+                    return;
+                  }
+                  action(() =>
+                    onChangeEntry(activeEntry.trackId, {
+                      transitionLocked: !activeEntry.transitionLocked,
+                    }),
+                  );
+                }}
+              >
+                {activeEntry.transitionLocked
+                  ? "Unlock next pair"
+                  : "Lock next pair"}
+              </button>
+            )}
+            <button
+              role="menuitem"
+              onClick={() => {
+                if (activeEntry.transitionLocked && !activeEntry.breakAfter) {
+                  notify("Unlock the next pair before adding an act break.");
+                  return;
+                }
+                action(() =>
+                  onChangeEntry(activeEntry.trackId, {
+                    breakAfter: !activeEntry.breakAfter,
+                  }),
+                );
               }}
             >
-              <option value="position">This slot</option>
-              <option value="elapsed">Elapsed time</option>
-              <option value="progress">Set progress (%)</option>
-            </select>
-          </label>
-          <label>
-            {editor.kind === "position"
-              ? "Slot"
-              : editor.kind === "progress"
-                ? "Percent"
-                : "Time"}
-            <input
-              aria-label="Anchor value"
-              value={editor.value}
-              readOnly={editor.kind === "position"}
-              onChange={(e) => setEditor({ ...editor, value: e.target.value })}
-              placeholder={editor.kind === "progress" ? "50" : "30:00"}
-            />
-          </label>
-          <button className="button primary" type="submit">
-            <Check size={15} />
-            Apply
-          </button>
-          <button
-            className="icon"
-            type="button"
-            aria-label="Close anchor editor"
-            onClick={() => setEditor(null)}
+              {activeEntry.breakAfter
+                ? "Remove act break"
+                : "Add act break after song"}
+            </button>
+            <div className="menu-moves">
+              <button
+                role="menuitem"
+                disabled={activeIndex === 0}
+                onClick={() =>
+                  action(() => onMove(activeIndex, activeIndex - 1))
+                }
+              >
+                Move left
+              </button>
+              <button
+                role="menuitem"
+                disabled={activeIndex === entries.length - 1}
+                onClick={() =>
+                  action(() => onMove(activeIndex, activeIndex + 1))
+                }
+              >
+                Move right
+              </button>
+            </div>
+            <button
+              className="menu-remove"
+              role="menuitem"
+              onClick={() => action(() => onRemove(activeEntry.trackId))}
+            >
+              Remove from set
+            </button>
+          </div>,
+          document.body,
+        )}
+      {editor && entries.some((entry) => entry.trackId === editor.id) && (
+        <Modal
+          title={`Anchor · ${byId.get(editor.id)?.title}`}
+          onClose={() => setEditor(null)}
+        >
+          <form
+            className="anchor-dialog"
+            onSubmit={(event) => {
+              event.preventDefault();
+              apply();
+            }}
           >
-            <X size={17} />
-          </button>
-        </form>
+            <label>
+              Anchor at
+              <select
+                aria-label="Anchor type"
+                value={editor.kind}
+                onChange={(event) => {
+                  const kind = event.target.value as Anchor["kind"];
+                  const index = entries.findIndex(
+                    (entry) => entry.trackId === editor.id,
+                  );
+                  setEditor({
+                    ...editor,
+                    kind,
+                    value:
+                      kind === "position"
+                        ? String(index + 1)
+                        : kind === "elapsed"
+                          ? duration(elapsed[index])
+                          : "50",
+                  });
+                }}
+              >
+                <option value="position">This slot</option>
+                <option value="elapsed">Elapsed time</option>
+                <option value="progress">Set progress (%)</option>
+              </select>
+            </label>
+            <label>
+              {editor.kind === "position"
+                ? "Slot"
+                : editor.kind === "progress"
+                  ? "Percent"
+                  : "Time"}
+              <input
+                aria-label="Anchor value"
+                value={editor.value}
+                readOnly={editor.kind === "position"}
+                onChange={(event) =>
+                  setEditor({ ...editor, value: event.target.value })
+                }
+                placeholder={editor.kind === "progress" ? "50" : "30:00"}
+              />
+            </label>
+            <button className="button primary" type="submit">
+              <Check size={15} />
+              Apply
+            </button>
+          </form>
+        </Modal>
       )}
     </div>
   );
