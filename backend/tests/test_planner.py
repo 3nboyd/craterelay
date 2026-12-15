@@ -116,6 +116,19 @@ class ScoreTests(unittest.TestCase):
         for style in ('Blend','Short blend','Cut','Echo out','Unconstrained'):
             self.assertEqual(transition_cost(left,right,0,{'allowSemitoneShift':True,'transition':style}),expected)
 
+    def test_openkey_matches_camelot_and_named_keys_around_entire_wheel(self):
+        major=['C','G','D','A','E','B','F#','C#','Ab','Eb','Bb','F']
+        minor=['Am','Em','Bm','F#m','C#m','Abm','Ebm','Bbm','Fm','Cm','Gm','Dm']
+        for number in range(1,13):
+            camelot=(number+6)%12+1
+            for mode,names,suffix in [('d',major,'B'),('m',minor,'A')]:
+                with self.subTest(number=number,mode=mode):
+                    self.assertEqual(parse_key(f'{number}{mode}'),parse_key(names[number-1]))
+                    self.assertEqual(parse_key(f'{number}{mode}'),parse_key(f'{camelot}{suffix}'))
+                    self.assertEqual(parse_key(f'{number}{mode.upper()}'),parse_key(f'{number}{mode}'))
+        for invalid in ('0d','13m','01d','1 d','2major','12minor'):
+            self.assertIsNone(parse_key(invalid))
+
 
 class PlannerTests(unittest.TestCase):
     def setUp(self):

@@ -23,11 +23,15 @@ def parse_key(text):
     camelot_number = text[:-1]  # everything except the final letter
     camelot_mode = text[-1].upper()  # final a/b letter, ignoring capitalization
     valid_numbers = ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12')
-    if camelot_number in valid_numbers and camelot_mode in ('A', 'B'):
+    if camelot_number in valid_numbers and camelot_mode in ('A', 'B', 'D', 'M'):
         minor_pitches = [8, 3, 10, 5, 0, 7, 2, 9, 4, 11, 6, 1]
         major_pitches = [11, 6, 1, 8, 3, 10, 5, 0, 7, 2, 9, 4]
         index = int(camelot_number) - 1  # labels start at 1; list indices start at 0
-        if camelot_mode == 'A':
+        # OpenKey starts at C major / A minor (1d / 1m), seven
+        # Camelot positions after its numeric label, wrapping at twelve.
+        if camelot_mode in ('D','M'):
+            index = (int(camelot_number) + 6) % 12
+        if camelot_mode in ('A','M'):
             return (minor_pitches[index], 'minor')
         return (major_pitches[index], 'major')
 

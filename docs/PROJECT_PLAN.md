@@ -1,6 +1,6 @@
 # Crate Relay — current scope
 
-Updated December 12, 2026. This document supersedes the archived research proposal. The `full-software` branch is for ongoing open source development; `final-project` remains the completed coursework version.
+Updated December 14, 2026. This document supersedes the archived research proposal. The `full-software` branch is for ongoing open source development; `final-project` remains the completed coursework version.
 
 ## Product
 
@@ -9,11 +9,11 @@ A local desktop tool for choosing tracks, arranging a set around DJ-selected mom
 ## Current workflow
 
 1. Import a populated VirtualDJ CSV, VirtualDJ XML with optional MyLists, or Rekordbox XML.
-2. Browse lists/folders, search, filter and choose a pool.
+2. Browse lists/folders, search, filter and choose a pool. Switch between square cards, full rows or double columns; open a second library pane with its own source and search.
 3. Arrange all eligible selected tracks without setting a count, duration, clock time or transition style.
 4. Use compact cards and a three-dot menu for placement, first/last or timed anchors, and locks. Put the full-width set above a dense library. Split the draft with act-break dividers and generate independently inside each act.
 5. Set the tempo–harmony balance and usual play fraction with one-click Settings controls.
-6. Generate an explainable draft; review costs, reorder, preview local audio, and undo as needed.
+6. Generate from the bottom-right set action; review costs, preview local audio, and undo as needed. Select multiple songs with modifiers or library checkboxes, right-click for group actions, and drag together with live position previews before dropping. Click key badges to toggle standard/Camelot notation with consistent wheel colors.
 7. Export numbered text, M3U8, VirtualDJ list or project JSON. Save/reopen project copies.
 
 ## Implementation

@@ -3676,7 +3676,7 @@ input[type="checkbox"]:checked:after {
   }
 }
 
-/* Reserve vertical space for every card; generation stays in the header. */
+/* Reserve vertical space for every card. */
 .workspace-grid {
   grid-template-rows: 282px minmax(210px, 1fr);
 }
@@ -3725,3 +3725,163 @@ input[type="checkbox"]:checked:after {
     font-size: 21px;
   }
 }
+
+/* Direct manipulation, library layouts, and the primary set action. */
+.workspace-grid {
+  grid-template-rows: 310px minmax(210px, 1fr);
+}
+.set-panel {
+  padding-bottom: 42px;
+}
+.set-panel .set-summary {
+  right: 60px;
+}
+.set-generate-bar {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  min-height: 40px;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 5px 12px;
+  border-top: 1px solid #3c4b3f;
+  background: #1d2925;
+  z-index: 3;
+}
+.set-generate-bar .engine-button {
+  background: #c5e584;
+  border: 1px solid #d6efa6;
+  color: #1c2b18;
+  font-weight: 700;
+  box-shadow: 0 2px 9px #0003;
+}
+.set-generate-bar .engine-button:hover {
+  background: #d5f09e;
+}
+.graph-card {
+  transition:
+    left 150ms ease,
+    top 150ms ease,
+    border-color 100ms ease;
+}
+.graph-card.set-selected {
+  border-color: #c5e584;
+  box-shadow: 0 0 0 1px #c5e584;
+}
+.graph-card.dragging {
+  opacity: 0.55;
+}
+.library-panes {
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  overflow: hidden;
+}
+.library-panes.has-side-library {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.library-view-switch {
+  display: flex;
+  gap: 2px;
+}
+.library-view-switch button {
+  border: 1px solid #42523f;
+  padding: 5px 7px;
+  font-size: 11px;
+  border-radius: 4px;
+  color: #b9c7b0;
+}
+.library-view-switch button[aria-pressed="true"] {
+  background: #bcd883;
+  color: #20301c;
+  border-color: #bcd883;
+}
+.side-list-toggle {
+  font-size: 11px;
+  padding: 5px 7px;
+  white-space: nowrap;
+}
+.library-pane-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.library-pane-footer > span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.library-pane-footer button {
+  font-size: 11px;
+}
+.selection-menu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 210px;
+  max-width: min(300px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid #59674f;
+  border-radius: 9px;
+  background: #253328;
+  box-shadow: 0 12px 36px #0008;
+}
+.selection-menu > button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border-radius: 4px;
+  padding: 8px 10px;
+  color: #e0e8d9;
+  font-size: 12px;
+}
+.selection-menu > button:hover,
+.selection-menu > button:focus-visible {
+  background: #41513a;
+  outline: none;
+}
+.selection-menu > button:disabled {
+  opacity: 0.4;
+}
+.selection-menu .menu-remove {
+  color: #efaaa0;
+}
+@media (max-height: 780px) {
+  .workspace-grid {
+    grid-template-rows: 300px minmax(190px, 1fr);
+  }
+}
+@media (max-width: 1000px) {
+  .library-pane-header {
+    flex-wrap: wrap;
+  }
+  .library-pane-toolbar {
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .graph-card {
+    transition: none;
+  }
+}
+
+/* Keep browsing dense while reserving room for the set action. */
+.workspace-grid { grid-template-rows: 286px minmax(210px, 1fr); }
+.set-graph { height: 180px; min-height: 180px; }
+.graph-scroll { min-height: 170px; }
+.library-pane .library-track-rows, .library-pane .library-track-double { min-height: 39px; padding-top: 2px; padding-bottom: 2px; }
+.library-pane-header { padding-top: 7px; padding-bottom: 5px; }
+.library-pane-footer { padding-top: 5px; padding-bottom: 5px; }
+@media (max-height: 780px) {
+  .workspace-grid { grid-template-rows: 272px minmax(190px, 1fr); }
+  .library-pane-header { padding-top: 5px; padding-bottom: 4px; }
+  .library-pane-tools, .library-pane-selection { padding-bottom: 5px; }
+  .library-pane .library-track-rows, .library-pane .library-track-double { min-height: 35px; }
+}
+.plan-details:not([open]) { position: absolute; bottom: 8px; left: 12px; z-index: 4; padding: 0; border: 0; background: transparent; }

@@ -55,7 +55,7 @@ export function TrackDialog({
         <div className="track-rules">
           <button onClick={onPreview}>
             {playing ? <Pause size={17} /> : <Play size={17} />}{" "}
-            {playing ? "Pause" : "Preview from middle"}
+            {playing ? "Pause" : "Preview"}
           </button>
           <button onClick={onMust} className={must ? "enabled" : ""}>
             <Flag size={13} />

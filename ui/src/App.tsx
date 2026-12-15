@@ -4,7 +4,6 @@ import {
   Check,
   ChevronRight,
   Clock3,
-  Disc3,
   Download,
   FileJson,
   Folder,
@@ -19,14 +18,18 @@ import {
   ShieldCheck,
   Sparkles,
   Undo2,
-  Upload,
   X,
   Pin,
 } from "lucide-react";
 import { usePreview } from "./usePreview";
 import { PreviewBar } from "./PreviewBar";
 import { SetGraph } from "./SetGraph";
-import { LibraryTrackRow } from "./LibraryTrackRow";
+import type { SetBulkAction } from "./SetGraph";
+import { reorderEntries, reorderError } from "./dragging";
+import { LibraryPane } from "./LibraryPane";
+import { SelectionMenu } from "./SelectionMenu";
+import type { SelectionAction } from "./SelectionMenu";
+import type { MouseEvent as ReactMouseEvent } from "react";
 import { SettingsPage } from "./SettingsPage";
 import { clearArtworkCache } from "./Artwork";
 import { Modal } from "./Modal";
@@ -70,6 +73,19 @@ export function App() {
     [limit, setLimit] = useState(80),
     [sort, setSort] = useState("source"),
     [metadataFilter, setMetadataFilter] = useState("all");
+  const [sideScope, setSideScope] = useState("all"),
+    [sideQuery, setSideQuery] = useState(""),
+    [sideSort, setSideSort] = useState("source"),
+    [sideFilter, setSideFilter] = useState("all"),
+    [sideLimit, setSideLimit] = useState(80);
+  const [setSelection, setSetSelection] = useState<Set<string>>(new Set());
+  const selectionAnchor = useRef<string | null>(null),
+    setSelectionAnchor = useRef<string | null>(null);
+  const [libraryMenu, setLibraryMenu] = useState<{
+    ids: string[];
+    x: number;
+    y: number;
+  } | null>(null);
   const [toast, setToast] = useState(""),
     [busy, setBusy] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -82,8 +98,7 @@ export function App() {
   const [history, setHistory] = useState<Workspace[]>([]),
     [exportFormat, setExportFormat] = useState("txt");
   const saveQueue = useRef(Promise.resolve()),
-    currentSave = useRef(0),
-    scrollRef = useRef<HTMLDivElement>(null);
+    currentSave = useRef(0);
   const tracks = library.tracks;
   const byId = useMemo(() => new Map(tracks.map((t) => [t.id, t])), [tracks]);
   const selected = useMemo(
@@ -277,13 +292,62 @@ export function App() {
   useEffect(() => setOtherLimit(20), [query, scope, metadataFilter]);
   useEffect(() => {
     setLimit(80);
-    if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [scope, query, sort, metadataFilter]);
-  function toggleSelected(id: string) {
-    const next = new Set(selected);
-    if (next.has(id)) next.delete(id);
+  function selectLibrary(
+    id: string,
+    event: ReactMouseEvent<HTMLElement>,
+    orderedIds: string[],
+  ) {
+    const checkbox = (event.target as HTMLElement).closest(
+      'input[type="checkbox"]',
+    );
+    const toggle = Boolean(checkbox) || event.ctrlKey || event.metaKey;
+    const next = toggle ? new Set(workspace.selectedIds) : new Set<string>();
+    const from = orderedIds.indexOf(selectionAnchor.current || "");
+    const to = orderedIds.indexOf(id);
+    if (event.shiftKey && from >= 0 && to >= 0) {
+      for (const tid of orderedIds.slice(
+        Math.min(from, to),
+        Math.max(from, to) + 1,
+      ))
+        next.add(tid);
+    } else if (toggle && next.has(id)) next.delete(id);
     else next.add(id);
+    if (!event.shiftKey) selectionAnchor.current = id;
     patch({ selectedIds: [...next] });
+  }
+  function selectSet(
+    id: string,
+    modifiers: { toggle: boolean; range: boolean },
+  ) {
+    const ids = workspace.draft.map((e) => e.trackId),
+      from = ids.indexOf(setSelectionAnchor.current || ""),
+      to = ids.indexOf(id);
+    const next = modifiers.toggle ? new Set(setSelection) : new Set<string>();
+    if (modifiers.range && from >= 0 && to >= 0)
+      for (const tid of ids.slice(Math.min(from, to), Math.max(from, to) + 1))
+        next.add(tid);
+    else if (modifiers.toggle && next.has(id)) next.delete(id);
+    else next.add(id);
+    if (!modifiers.range) setSelectionAnchor.current = id;
+    setSetSelection(next);
+  }
+  useEffect(
+    () =>
+      setSetSelection((current) => {
+        const ids = new Set(workspace.draft.map((e) => e.trackId));
+        return [...current].every((id) => ids.has(id))
+          ? current
+          : new Set([...current].filter((id) => ids.has(id)));
+      }),
+    [workspace.draft],
+  );
+  function openLibraryMenu(event: ReactMouseEvent<HTMLElement>, id: string) {
+    event.preventDefault();
+    event.stopPropagation();
+    const ids = selected.has(id) ? [...selected] : [id];
+    if (!selected.has(id)) patch({ selectedIds: ids });
+    setLibraryMenu({ ids, x: event.clientX, y: event.clientY });
   }
   function setVisibleSelection(value: boolean) {
     const next = new Set(selected);
@@ -305,6 +369,13 @@ export function App() {
   }
   function editDraft(next: Entry[]) {
     const before = workspace.draft;
+    if (next.length === before.length) {
+      const message = reorderError(before, next);
+      if (message) {
+        notify(message);
+        return false;
+      }
+    }
     for (let i = 0; i < before.length; i++) {
       const e = before[i];
       if (
@@ -312,17 +383,18 @@ export function App() {
         next[i]?.trackId !== e.trackId
       ) {
         notify("Unlock that position before moving tracks across it.");
-        return;
+        return false;
       }
       if (e.transitionLocked) {
         const ni = next.findIndex((n) => n.trackId === e.trackId);
         if (ni === -1 || next[ni + 1]?.trackId !== before[i + 1]?.trackId) {
           notify("Unlock that transition before separating the pair.");
-          return;
+          return false;
         }
       }
     }
     patch({ draft: next });
+    return true;
   }
   function add(ids: string[]) {
     const newIds = ids.filter(
@@ -346,10 +418,11 @@ export function App() {
       `Added ${newIds.length} ${newIds.length === 1 ? "track" : "tracks"} in library order.`,
     );
   }
-  function placeSelected(section: NonNullable<Entry["section"]>) {
-    const ids = workspace.selectedIds.filter(
-      (id) => byId.has(id) && !banned.has(id),
-    );
+  function placeSelected(
+    section: NonNullable<Entry["section"]>,
+    chosen = workspace.selectedIds,
+  ) {
+    const ids = chosen.filter((id) => byId.has(id) && !banned.has(id));
     if (!ids.length) {
       notify("Select tracks that are not excluded first.");
       return;
@@ -401,12 +474,89 @@ export function App() {
       }),
     });
   }
+  function reorderSet(ids: string[], beforeId: string | null) {
+    const before = workspaceRef.current.draft;
+    const next = reorderEntries(before, ids, beforeId);
+    const message = reorderError(before, next);
+    if (message) {
+      notify(message);
+      return false;
+    }
+    if (next.every((entry, i) => entry.trackId === before[i]?.trackId))
+      return true;
+    return editDraft(next);
+  }
+  function bulkSet(ids: string[], action: SetBulkAction) {
+    const chosen = new Set(ids);
+    if (action === "remove") {
+      editDraft(workspace.draft.filter((e) => !chosen.has(e.trackId)));
+      return;
+    }
+    if (action.startsWith("section:") && action !== "section:clear") {
+      placeSelected(action.split(":")[1] as NonNullable<Entry["section"]>, ids);
+      return;
+    }
+    if (action === "mustPlay") {
+      patch({
+        mustPlay: [...new Set([...workspace.mustPlay, ...ids])],
+        banned: workspace.banned.filter((id) => !chosen.has(id)),
+      });
+      return;
+    }
+    patch({
+      draft: workspace.draft.map((entry) =>
+        !chosen.has(entry.trackId)
+          ? entry
+          : action === "lock"
+            ? { ...entry, locked: true }
+            : action === "unlock"
+              ? { ...entry, locked: false }
+              : action === "anchor:clear"
+                ? { ...entry, anchor: undefined }
+                : { ...entry, section: undefined },
+      ),
+    });
+  }
   function drop(e: React.DragEvent, index?: number) {
     e.preventDefault();
-    const id = e.dataTransfer.getData("application/x-crate-track");
-    const from = workspace.draft.findIndex((n) => n.trackId === id);
-    if (from >= 0 && index !== undefined) move(from, index);
-    else if (id) add([id]);
+    e.stopPropagation();
+    let ids: string[] = [];
+    try {
+      const value = JSON.parse(
+        e.dataTransfer.getData("application/x-crate-tracks") || "[]",
+      );
+      if (Array.isArray(value))
+        ids = value.filter(
+          (id): id is string => typeof id === "string" && byId.has(id),
+        );
+    } catch {
+      /* ordinary single-track fallback */
+    }
+    if (!ids.length) {
+      const id = e.dataTransfer.getData("application/x-crate-track");
+      if (byId.has(id)) ids = [id];
+    }
+    ids = [...new Set(ids)].filter((id) => !banned.has(id));
+    if (!ids.length) return;
+    const beforeId =
+      index === undefined ? null : workspace.draft[index]?.trackId || null;
+    const base = [
+      ...workspace.draft,
+      ...ids
+        .filter((id) => !draftIds.has(id))
+        .map((trackId) => ({
+          trackId,
+          locked: false,
+          transitionLocked: false,
+        })),
+    ];
+    const next = reorderEntries(base, ids, beforeId);
+    const message = reorderError(base, next);
+    if (message) {
+      notify(message);
+      return;
+    }
+    editDraft(next);
   }
   function pinTrack(id: string) {
     const index = workspace.draft.findIndex((e) => e.trackId === id);
@@ -432,11 +582,14 @@ export function App() {
       });
     }
   }
-  function updatePreferences(value: Preferences) {
+  function updatePreferences(value: Preferences, planning = true) {
     const revision = ++preferenceRevision.current;
     setPreferences(value);
     setExportFormat(value.defaultExport);
-    if (value.playFraction !== playFraction || value.scoring !== scoring) {
+    if (
+      planning &&
+      (value.playFraction !== playFraction || value.scoring !== scoring)
+    ) {
       change((current) => ({
         ...current,
         brief: {
@@ -461,27 +614,209 @@ export function App() {
         }
       });
   }
-  function trackRow(t: Track, showFolder = false) {
-    return (
-      <LibraryTrackRow
-        key={t.id}
-        track={t}
-        selected={selected.has(t.id)}
-        inDraft={draftIds.has(t.id)}
-        must={must.has(t.id)}
-        banned={banned.has(t.id)}
-        playing={player.track?.id === t.id && player.playing}
-        anchored={Boolean(
-          workspace.draft.find((e) => e.trackId === t.id)?.anchor,
-        )}
-        showFolder={showFolder}
-        onSelect={() => toggleSelected(t.id)}
-        onInspect={() => setInspect(t)}
-        onPreview={() => player.toggle(t)}
-        onAdd={() => add([t.id])}
-        onPin={() => pinTrack(t.id)}
-      />
+  function displayPreference(value: Partial<Preferences>) {
+    updatePreferences({ ...preferences, ...value }, false);
+  }
+  function toggleKeys() {
+    displayPreference({
+      keyNotation:
+        preferences.keyNotation === "camelot" ? "standard" : "camelot",
+    });
+  }
+  const anchoredIds = new Set(
+    workspace.draft.filter((e) => e.anchor).map((e) => e.trackId),
+  );
+  const sideCollection = library.collections.find(
+    (c) => sideScope === `list:${c.id}`,
+  );
+  const sideTitle =
+    sideScope === "all"
+      ? "All tracks"
+      : sideScope === "selected"
+        ? "Selected pool"
+        : sideCollection?.name || leaf(sideScope.slice(7));
+  const sideTracks = useMemo(() => {
+    const rows = (
+      sideCollection
+        ? sideCollection.trackIds
+            .map((id) => byId.get(id))
+            .filter((t): t is Track => Boolean(t))
+        : tracks
+    ).filter(
+      (t) =>
+        (sideScope !== "selected" || selected.has(t.id)) &&
+        (!sideScope.startsWith("folder:") ||
+          t.folder === sideScope.slice(7) ||
+          t.folder.startsWith(sideScope.slice(7) + "/")) &&
+        (!sideQuery.trim() ||
+          `${t.title} ${t.artist} ${t.genre}`
+            .toLowerCase()
+            .includes(sideQuery.trim().toLowerCase())) &&
+        (sideFilter !== "cues" || t.cues.some((c) => c.type === "cue")) &&
+        (sideFilter !== "missing" || !t.bpm || !t.key),
     );
+    return sideSort === "source"
+      ? rows
+      : [...rows].sort((a, b) =>
+          sideSort === "bpm"
+            ? (a.bpm ?? Infinity) - (b.bpm ?? Infinity)
+            : sideSort === "title"
+              ? a.title.localeCompare(b.title)
+              : a.artist.localeCompare(b.artist),
+        );
+  }, [
+    sideCollection,
+    tracks,
+    byId,
+    sideScope,
+    selected,
+    sideQuery,
+    sideFilter,
+    sideSort,
+  ]);
+  useEffect(
+    () => setSideLimit(80),
+    [sideScope, sideQuery, sideFilter, sideSort],
+  );
+  function changeVisibleSelection(ids: string[], value: boolean) {
+    const next = new Set(selected);
+    for (const id of ids) {
+      if (value) next.add(id);
+      else next.delete(id);
+    }
+    patch({ selectedIds: [...next] });
+  }
+  function openSide() {
+    displayPreference({
+      sideLibraryOpen: !preferences.sideLibraryOpen,
+      ...(!preferences.sideLibraryOpen
+        ? { libraryView: "rows" as const, sideLibraryView: "rows" as const }
+        : {}),
+    });
+  }
+  function sourcePicker(
+    value: string,
+    onChange: (scope: string) => void,
+    label: string,
+  ) {
+    return (
+      <label className="source-picker">
+        {label}
+        <select
+          aria-label={label}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        >
+          <option value="all">All tracks</option>
+          <option value="selected">Selected pool</option>
+          <optgroup label="Lists">
+            {library.collections.map((c) => (
+              <option key={c.id} value={`list:${c.id}`}>
+                {c.name}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Folders">
+            {folders.map((f) => (
+              <option key={f.path} value={`folder:${f.path}`}>
+                {leaf(f.path)}
+              </option>
+            ))}
+          </optgroup>
+        </select>
+      </label>
+    );
+  }
+  function viewButtons(side = false) {
+    const value = side ? preferences.sideLibraryView : preferences.libraryView;
+    return (
+      <div
+        className="library-view-switch"
+        role="group"
+        aria-label={side ? "Side library view" : "Library view"}
+      >
+        {(
+          [
+            ["tiles", "Squares"],
+            ["rows", "Rows"],
+            ["double", "Double"],
+          ] as const
+        ).map(([v, label]) => (
+          <button
+            key={v}
+            aria-pressed={value === v}
+            onClick={() =>
+              displayPreference(
+                side ? { sideLibraryView: v } : { libraryView: v },
+              )
+            }
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    );
+  }
+  function libraryActions(): SelectionAction[] {
+    if (!libraryMenu) return [];
+    const ids = libraryMenu.ids,
+      chosen = new Set(ids),
+      hasAbsent = ids.some((id) => !draftIds.has(id));
+    const actions: SelectionAction[] = [
+      {
+        label: "Add to set",
+        onSelect: () => add(ids),
+        disabled: ids.every((id) => draftIds.has(id) || banned.has(id)),
+      },
+      ...(["start", "middle", "end"] as const).map((section) => ({
+        label: `${hasAbsent ? "Add" : "Put"} towards ${section}`,
+        onSelect: () => placeSelected(section, ids),
+      })),
+      {
+        label: "Clear section preference",
+        onSelect: () => bulkSet(ids, "section:clear"),
+      },
+      { label: "Must play selected", onSelect: () => bulkSet(ids, "mustPlay") },
+      {
+        label: "Exclude from planning",
+        onSelect: () =>
+          patch({
+            banned: [...new Set([...workspace.banned, ...ids])],
+            mustPlay: workspace.mustPlay.filter((id) => !chosen.has(id)),
+          }),
+      },
+      {
+        label: "Allow in planning",
+        onSelect: () =>
+          patch({ banned: workspace.banned.filter((id) => !chosen.has(id)) }),
+      },
+      {
+        label: "Lock set positions",
+        onSelect: () => bulkSet(ids, "lock"),
+        disabled: !ids.some((id) => draftIds.has(id)),
+      },
+      {
+        label: "Unlock set positions",
+        onSelect: () => bulkSet(ids, "unlock"),
+        disabled: !ids.some((id) => draftIds.has(id)),
+      },
+      { label: "Clear anchors", onSelect: () => bulkSet(ids, "anchor:clear") },
+      {
+        label: "Remove from set",
+        onSelect: () => bulkSet(ids, "remove"),
+        danger: true,
+        disabled: !ids.some((id) => draftIds.has(id)),
+      },
+    ];
+    if (ids.length === 1) {
+      const track = byId.get(ids[0]);
+      if (track)
+        actions.unshift(
+          { label: "Preview", onSelect: () => player.toggle(track) },
+          { label: "Track details", onSelect: () => setInspect(track) },
+        );
+    }
+    return actions;
   }
   const elapsed: number[] = [];
   let total = 0,
@@ -853,16 +1188,6 @@ export function App() {
                   </div>
                   <div className="row-actions">
                     <button
-                      className="button engine-button"
-                      title="Optimize the selected tracks or current source while keeping anchors and locks"
-                      disabled={generating}
-                      onClick={generate}
-                    >
-                      <Sparkles size={15} />
-                      {generating ? "Generating…" : "Generate"}
-                      <ChevronRight size={14} />
-                    </button>
-                    <button
                       className="icon"
                       disabled={!history.length}
                       title="Undo"
@@ -896,6 +1221,13 @@ export function App() {
                 </div>
                 <SetGraph
                   entries={workspace.draft}
+                  selectedSetIds={setSelection}
+                  onSelectSet={selectSet}
+                  onReorder={reorderSet}
+                  onBulkAction={bulkSet}
+                  playFraction={playFraction}
+                  keyNotation={preferences.keyNotation}
+                  onToggleKeyNotation={toggleKeys}
                   byId={byId}
                   elapsed={elapsed}
                   showArtwork={preferences.showArtwork}
@@ -997,197 +1329,185 @@ export function App() {
                     </p>
                   </details>
                 )}
+                <footer className="set-generate-bar">
+                  {" "}
+                  <button
+                    className="button engine-button"
+                    title="Optimize the selected tracks or current source while keeping anchors and locks"
+                    disabled={generating}
+                    onClick={generate}
+                  >
+                    <Sparkles size={15} />
+                    {generating ? "Generating…" : "Generate"}
+                    <ChevronRight size={14} />
+                  </button>
+                </footer>
               </section>
-              <section className="library-panel">
-                <div className="panel-heading">
-                  <div>
-                    <h2>
-                      {scopeTitle}
-                      <span>{filtered.length.toLocaleString()}</span>
-                    </h2>
-                  </div>
-                  <button
-                    className="icon outlined"
-                    aria-label="Import library"
-                    title="Import library"
-                    onClick={() => setModal("import")}
-                  >
-                    <Upload size={17} />
-                  </button>
-                </div>
-                <div className="library-tools">
-                  <label className="search">
-                    <Search size={16} />
-                    <input
-                      aria-label="Search tracks"
-                      placeholder="Track, artist, genre…"
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                    />
-                    {query && (
+              <div
+                className={`library-panes ${preferences.sideLibraryOpen ? "has-side-library" : ""}`}
+              >
+                <LibraryPane
+                  title={scopeTitle}
+                  tracks={filtered.slice(0, limit)}
+                  totalCount={filtered.length}
+                  view={preferences.libraryView}
+                  selectedIds={selected}
+                  draftIds={draftIds}
+                  mustIds={must}
+                  bannedIds={banned}
+                  anchoredIds={anchoredIds}
+                  playingId={player.playing ? player.track?.id : null}
+                  keyNotation={preferences.keyNotation}
+                  onToggleKeyNotation={toggleKeys}
+                  onSelect={selectLibrary}
+                  onContextMenu={openLibraryMenu}
+                  onPreview={(t) => player.toggle(t)}
+                  onInspect={setInspect}
+                  onAdd={(id) => add([id])}
+                  onPin={pinTrack}
+                  query={query}
+                  onQueryChange={setQuery}
+                  sort={sort}
+                  onSortChange={setSort}
+                  metadataFilter={metadataFilter}
+                  onMetadataFilterChange={setMetadataFilter}
+                  sourcePicker={
+                    preferences.sideLibraryOpen
+                      ? sourcePicker(scope, setScope, "Main list")
+                      : undefined
+                  }
+                  toolbar={
+                    <>
+                      {viewButtons()}
                       <button
-                        className="icon"
-                        aria-label="Clear search"
-                        onClick={() => setQuery("")}
+                        className="button side-list-toggle"
+                        aria-pressed={preferences.sideLibraryOpen}
+                        onClick={openSide}
                       >
-                        <X size={12} />
+                        {preferences.sideLibraryOpen
+                          ? "Close side list"
+                          : "Open side list"}
                       </button>
-                    )}
-                  </label>
-                  <select
-                    aria-label="Sort tracks"
-                    value={sort}
-                    onChange={(e) => setSort(e.target.value)}
-                  >
-                    <option value="source">Library order</option>
-                    <option value="bpm">BPM ↑</option>
-                    <option value="title">Title A–Z</option>
-                    <option value="artist">Artist A–Z</option>
-                  </select>
-                </div>
-                <div className="selection-bar">
-                  <button
-                    onClick={() => setVisibleSelection(true)}
-                    disabled={!filtered.length}
-                  >
-                    Select all {filtered.length ? `(${filtered.length})` : ""}
-                  </button>
-                  <button
-                    onClick={() => setVisibleSelection(false)}
-                    disabled={!filtered.length}
-                  >
-                    Deselect shown
-                  </button>
-                  <select
-                    aria-label="Metadata filter"
-                    value={metadataFilter}
-                    onChange={(e) => setMetadataFilter(e.target.value)}
-                  >
-                    <option value="all">All metadata</option>
-                    <option value="cues">With cues</option>
-                    <option value="missing">Missing BPM / key</option>
-                  </select>
-                </div>
-                {selected.size > 0 && (
-                  <div
-                    className="bulk-sections"
-                    role="group"
-                    aria-label="Place selected tracks"
-                  >
-                    <span>Place {selected.size} selected</span>
-                    {(["start", "middle", "end"] as const).map((section) => (
-                      <button
-                        key={section}
-                        type="button"
-                        aria-label={`Place selected in ${section}`}
-                        onClick={() => placeSelected(section)}
-                      >
-                        {section[0].toUpperCase() + section.slice(1)}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <div className="track-table-head">
-                  <span />
-                  <span />
-                  <span>TRACK / ARTIST</span>
-                  <span>BPM</span>
-                  <span>KEY</span>
-                  <span />
-                  <span />
-                </div>
-                <div className="track-scroll" ref={scrollRef}>
-                  {filtered.slice(0, limit).map((t) => trackRow(t))}
-                  {filtered.length > limit && (
-                    <button
-                      className="load-more"
-                      onClick={() => setLimit((v) => v + 100)}
-                    >
-                      Show more · {limit} of {filtered.length}
-                    </button>
-                  )}
-                  {otherMatches.length > 0 && (
-                    <section
-                      className="other-results"
-                      aria-label="Other folders"
-                    >
-                      <h3>
-                        Other folders <span>{otherMatches.length}</span>
-                      </h3>
-                      {otherMatches
-                        .slice(0, otherLimit)
-                        .map((t) => trackRow(t, true))}
-                      {otherMatches.length > otherLimit && (
-                        <button
-                          className="load-more"
-                          onClick={() => setOtherLimit((v) => v + 30)}
-                        >
-                          More matches
-                        </button>
-                      )}
-                    </section>
-                  )}
-                  {!filtered.length && !otherMatches.length && (
+                    </>
+                  }
+                  onSelectAll={() => setVisibleSelection(true)}
+                  onClearSelection={() => setVisibleSelection(false)}
+                  onLoadMore={() => setLimit((v) => v + 100)}
+                  extraTracks={otherMatches.slice(0, otherLimit)}
+                  extraCount={otherMatches.length}
+                  onLoadMoreExtra={() => setOtherLimit((v) => v + 30)}
+                  showArtwork={preferences.showArtwork}
+                  onImport={() => setModal("import")}
+                  emptyContent={
                     <div className="empty-library">
-                      <div className="empty-record">
-                        <Disc3 size={38} />
-                      </div>
                       <h3>
                         {tracks.length
                           ? "No tracks in this view."
                           : "No library loaded."}
                       </h3>
-                      <p>
-                        {tracks.length
-                          ? "Try another source or clear the filters."
-                          : "Bring in your DJ database to see tracks, lists, folders and saved cues."}
-                      </p>
                       <button
-                        className="button primary"
-                        onClick={() => {
-                          if (tracks.length) {
-                            setQuery("");
-                            setScope("all");
-                            setMetadataFilter("all");
-                          } else setModal("import");
-                        }}
+                        className="button"
+                        onClick={() =>
+                          tracks.length
+                            ? (setQuery(""),
+                              setScope("all"),
+                              setMetadataFilter("all"))
+                            : setModal("import")
+                        }
                       >
                         {tracks.length ? "Reset filters" : "Import a database"}
                       </button>
                       {!tracks.length && (
                         <button className="text-button" onClick={loadDemo}>
-                          Explore a fictional demo <ArrowUpRight size={13} />
+                          Explore a fictional demo
                         </button>
                       )}
                     </div>
-                  )}
-                </div>
-                <footer className="library-footer">
-                  <span>
-                    <strong>{selected.size}</strong> in your pool{" "}
-                    {selected.size > 0 && (
+                  }
+                  footer={
+                    <>
+                      <span>
+                        <strong>{selected.size}</strong> selected{" "}
+                        {selected.size > 0 && (
+                          <button onClick={() => patch({ selectedIds: [] })}>
+                            Clear selection
+                          </button>
+                        )}
+                      </span>
                       <button
-                        className="clear-pool"
-                        onClick={() => patch({ selectedIds: [] })}
+                        className="button"
+                        disabled={!selected.size}
+                        onClick={() => add(workspace.selectedIds)}
                       >
-                        Clear all
+                        Add to set
                       </button>
+                    </>
+                  }
+                />
+                {preferences.sideLibraryOpen && (
+                  <LibraryPane
+                    title={`Side · ${sideTitle}`}
+                    tracks={sideTracks.slice(0, sideLimit)}
+                    totalCount={sideTracks.length}
+                    view={preferences.sideLibraryView}
+                    selectedIds={selected}
+                    draftIds={draftIds}
+                    mustIds={must}
+                    bannedIds={banned}
+                    anchoredIds={anchoredIds}
+                    playingId={player.playing ? player.track?.id : null}
+                    keyNotation={preferences.keyNotation}
+                    onToggleKeyNotation={toggleKeys}
+                    onSelect={selectLibrary}
+                    onContextMenu={openLibraryMenu}
+                    onPreview={(t) => player.toggle(t)}
+                    onInspect={setInspect}
+                    onAdd={(id) => add([id])}
+                    onPin={pinTrack}
+                    query={sideQuery}
+                    onQueryChange={setSideQuery}
+                    sort={sideSort}
+                    onSortChange={setSideSort}
+                    metadataFilter={sideFilter}
+                    onMetadataFilterChange={setSideFilter}
+                    sourcePicker={sourcePicker(
+                      sideScope,
+                      setSideScope,
+                      "Side list",
                     )}
-                  </span>
-                  <button
-                    className="button dark"
-                    disabled={!selected.size}
-                    onClick={() => add(workspace.selectedIds)}
-                  >
-                    Add to set
-                    <Plus size={15} />
-                  </button>
-                </footer>
-              </section>
+                    toolbar={viewButtons(true)}
+                    showArtwork={preferences.showArtwork}
+                    onSelectAll={() =>
+                      changeVisibleSelection(
+                        sideTracks.map((t) => t.id),
+                        true,
+                      )
+                    }
+                    onClearSelection={() =>
+                      changeVisibleSelection(
+                        sideTracks.map((t) => t.id),
+                        false,
+                      )
+                    }
+                    onLoadMore={() => setSideLimit((v) => v + 100)}
+                    footer={<span>Right-click selected songs for actions</span>}
+                  />
+                )}
+              </div>
             </div>
           </>
         )}
         <PreviewBar player={player} />
+        {libraryMenu && (
+          <SelectionMenu
+            title={`${libraryMenu.ids.length} selected track${libraryMenu.ids.length === 1 ? "" : "s"}`}
+            x={libraryMenu.x}
+            y={libraryMenu.y}
+            actions={libraryActions()}
+            onClose={() => setLibraryMenu(null)}
+          />
+        )}
+
         <div className="app-footer">
           <span>
             <ShieldCheck size={12} />

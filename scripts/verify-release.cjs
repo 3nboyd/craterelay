@@ -98,7 +98,7 @@ let app;
     .getByRole("textbox", { name: "Set name" })
     .fill("After Hours · Demo Set");
   await page
-    .getByRole("button", { name: "Select all (8)", exact: true })
+    .getByRole("button", { name: "Select all All tracks (8)", exact: true })
     .click();
   await page
     .locator(".track-row")
@@ -110,6 +110,167 @@ let app;
   await expect(page.locator(".graph-name strong").first()).toHaveText(
     titles[0],
   );
+  // Real native drag: local preview must not write the catalog; one drop is one undo.
+  const initialOrder = (
+    await page.evaluate(() => window.crate.load())
+  ).workspace.draft.map((e) => e.trackId);
+  const card = (index) =>
+    page.locator(`.graph-card[data-track-id="${initialOrder[index]}"]`);
+  await card(1).click({ position: { x: 11, y: 11 } });
+  await card(2).click({
+    position: { x: 11, y: 11 },
+    modifiers: [process.platform === "darwin" ? "Meta" : "Control"],
+  });
+  await expect(page.locator('.graph-card[data-selected="true"]')).toHaveCount(
+    2,
+  );
+  const beforeDrag = (await page.evaluate(() => window.crate.load())).workspace;
+  async function beginGroupDrag() {
+    const sourceBox = await card(1).boundingBox(),
+      targetBox = await card(3).boundingBox();
+    await page.mouse.move(sourceBox.x + 11, sourceBox.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(sourceBox.x + 20, sourceBox.y + 16, { steps: 3 });
+    await page.mouse.move(
+      targetBox.x + targetBox.width * 0.8,
+      targetBox.y + 20,
+      { steps: 12 },
+    );
+    await expect(card(1)).toHaveAttribute("data-preview-index", "2");
+    const hovered = (await page.evaluate(() => window.crate.load())).workspace;
+    if (JSON.stringify(hovered) !== JSON.stringify(beforeDrag))
+      throw new Error("Drag hover wrote workspace");
+  }
+  await beginGroupDrag();
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(card(1)).toHaveAttribute("data-preview-index", "1");
+  if (
+    JSON.stringify(
+      (await page.evaluate(() => window.crate.load())).workspace,
+    ) !== JSON.stringify(beforeDrag)
+  )
+    throw new Error("Cancelled drag changed workspace");
+  await beginGroupDrag();
+
+  await page.mouse.up();
+  await expect
+    .poll(async () =>
+      (await page.evaluate(() => window.crate.load())).workspace.draft.map(
+        (e) => e.trackId,
+      ),
+    )
+    .toEqual([
+      initialOrder[0],
+      initialOrder[3],
+      initialOrder[1],
+      initialOrder[2],
+      ...initialOrder.slice(4),
+    ]);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect
+    .poll(async () =>
+      (await page.evaluate(() => window.crate.load())).workspace.draft.map(
+        (e) => e.trackId,
+      ),
+    )
+    .toEqual(initialOrder);
+  // A second commit would leave a duplicate reordered state at the top of Undo.
+  await expect(page.locator(".graph-name strong").nth(1)).toHaveText(titles[1]);
+  await card(1).click({ button: "right", position: { x: 11, y: 11 } });
+  const bulkMenu = page.getByRole("menu", {
+    name: "Options for 2 selected tracks",
+    exact: true,
+  });
+  await bulkMenu.getByRole("menuitem", { name: "End", exact: true }).click();
+  await expect(page.locator('.graph-card[data-section="end"]')).toHaveCount(2);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.locator('.graph-card[data-section="end"]')).toHaveCount(0);
+  const mainLibrary = () => page.locator(".library-pane").first();
+  const viewSwitch = page.getByRole("group", {
+    name: "Library view",
+    exact: true,
+  });
+  for (const [label, view] of [
+    ["Squares", "tiles"],
+    ["Rows", "rows"],
+    ["Double", "double"],
+  ]) {
+    await viewSwitch.getByRole("button", { name: label, exact: true }).click();
+    await expect(mainLibrary()).toHaveClass(new RegExp(`library-pane-${view}`));
+    await expect(
+      viewSwitch.getByRole("button", { name: label, exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+  }
+  await page
+    .getByRole("button", { name: "Open side list", exact: true })
+    .click();
+  await expect(page.locator(".library-pane")).toHaveCount(2);
+  await expect(mainLibrary()).toHaveClass(/library-pane-rows/);
+  await page.getByLabel("Side list", { exact: true }).selectOption("selected");
+  await expect(
+    page.locator(".library-pane").nth(1).locator(".library-track"),
+  ).toHaveCount(8);
+  await page.getByLabel("Side list", { exact: true }).selectOption("all");
+  await page
+    .getByRole("textbox", { name: "Search All tracks", exact: true })
+    .fill(titles[0]);
+  await expect(mainLibrary().locator(".library-track")).toHaveCount(1);
+  await expect(
+    page.locator(".library-pane").nth(1).locator(".library-track"),
+  ).toHaveCount(8);
+  await page
+    .getByRole("textbox", { name: "Search All tracks", exact: true })
+    .fill("");
+  const graphKey = card(0).locator(".key-badge"),
+    originalKey = await graphKey.innerText();
+  const keyColor = await graphKey.evaluate((el) => getComputedStyle(el).color);
+  await graphKey.click();
+  await expect(graphKey).not.toHaveText(originalKey);
+  const toggledKey = await graphKey.innerText();
+  await expect(
+    mainLibrary().locator(".library-track").first().locator(".key-badge"),
+  ).toHaveText(toggledKey);
+  await expect(
+    page
+      .locator(".library-pane")
+      .nth(1)
+      .locator(".library-track")
+      .first()
+      .locator(".key-badge"),
+  ).toHaveText(toggledKey);
+  if (
+    (await graphKey.evaluate((el) => getComputedStyle(el).color)) !== keyColor
+  )
+    throw new Error("Notation changed key color");
+  await page
+    .locator(".library-pane")
+    .nth(1)
+    .locator(".library-track")
+    .first()
+    .locator(".key-badge")
+    .click();
+  await expect(graphKey).toHaveText(originalKey);
+  await expect(page.locator('.graph-card[data-selected="true"]')).toHaveCount(
+    2,
+  );
+  await page.screenshot({
+    path: path.join(base, "side-libraries.png"),
+    animations: "disabled",
+  });
+  await page
+    .getByRole("button", { name: "Close side list", exact: true })
+    .click();
+  await viewSwitch.getByRole("button", { name: "Double", exact: true }).click();
+  const generateBox = await page
+    .getByRole("button", { name: "Generate", exact: true })
+    .boundingBox();
+  const setBox = await page.locator(".set-panel").boundingBox();
+  if (
+    generateBox.x + generateBox.width < setBox.x + setBox.width - 40 ||
+    generateBox.y + generateBox.height < setBox.y + setBox.height - 25
+  )
+    throw new Error("Generate is not bottom right");
   await anchor(titles[0], "First song");
   const replacementTitle = await page
     .locator(".graph-name strong")
@@ -182,8 +343,15 @@ let app;
   await page
     .getByRole("checkbox", { name: "Select High Tide", exact: true })
     .check();
+  await mainLibrary()
+    .locator(".library-track")
+    .filter({
+      has: page.locator(".track-info strong", { hasText: "Night Signal" }),
+    })
+    .click({ button: "right" });
   await page
-    .getByRole("button", { name: "Place selected in end", exact: true })
+    .getByRole("menu", { name: "2 selected tracks", exact: true })
+    .getByRole("menuitem", { name: "Put towards end", exact: true })
     .click();
   await page
     .getByRole("button", { name: "Deselect shown", exact: true })
@@ -303,7 +471,7 @@ let app;
   await expect(menu).toHaveCount(0);
   await expect(
     page.locator(".graph-card").first().getByRole("button"),
-  ).toHaveCount(4);
+  ).toHaveCount(5);
   await page.locator(".graph-scroll").evaluate((el) => {
     el.scrollLeft = 0;
   });
@@ -460,7 +628,7 @@ let app;
     .click();
   await expect(page.locator(".track-row")).toHaveCount(32);
   await page
-    .getByRole("button", { name: "Select all (32)", exact: true })
+    .getByRole("button", { name: "Select all All tracks (32)", exact: true })
     .click();
   await page.getByRole("button", { name: "Generate", exact: true }).click();
   await expect(page.locator(".graph-card")).toHaveCount(32, { timeout: 25000 });
@@ -468,10 +636,10 @@ let app;
     page.evaluate(() => {
       const set = document.querySelector(".set-panel").getBoundingClientRect();
       const library = document
-        .querySelector(".library-panel")
+        .querySelector(".library-pane")
         .getBoundingClientRect();
       const scroller = document
-        .querySelector(".track-scroll")
+        .querySelector(".library-pane-scroll")
         .getBoundingClientRect();
       const graph = document
         .querySelector(".graph-scroll")
@@ -553,6 +721,12 @@ let app;
           "menu keyboard and viewport",
           "stacked full-width set",
           "12+ visible library tracks at1440x900 and8+ at1100x720",
+          "native multi-song drag preview without hover save",
+          "Escape cancels drag; drop commits once",
+          "multi-selected set context actions",
+          "three library views and independent side list",
+          "global standard/Camelot toggle with stable key color",
+          "Generate at bottom right",
           "complete card bounds",
           "no renderer errors",
         ],

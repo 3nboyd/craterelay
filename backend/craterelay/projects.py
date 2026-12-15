@@ -6,7 +6,9 @@ import re
 BRIEF_DEFAULTS = {'mode':'all','artistSpacing':20,'explicitPolicy':'Any / unknown allowed','keyLock':True,'allowSemitoneShift':False}
 SCORING_DEFAULTS = {'tempoWeight':1.0,'keyWeight':1.0}
 PREFERENCES = {'showArtwork':True,'previewStart':'middle','defaultExport':'txt',
-               'playFraction':0.75,'scoring':SCORING_DEFAULTS}
+               'playFraction':0.75,'scoring':SCORING_DEFAULTS,
+               'keyNotation':'standard','libraryView':'double',
+               'sideLibraryView':'rows','sideLibraryOpen':False}
 
 def migrate_scoring(scoring):
     result=deepcopy(scoring)

@@ -14,11 +14,34 @@ import type { Anchor, Entry, Track } from "./types";
 import { duration } from "./types";
 import { Artwork } from "./Artwork";
 import { Modal } from "./Modal";
+import { KeyBadge } from "./KeyBadge";
+import type { KeyNotation } from "./keys";
+import { canReorderEntries, reorderEntries, reorderError } from "./dragging";
 
+export type SetBulkAction =
+  | "remove"
+  | "mustPlay"
+  | "lock"
+  | "unlock"
+  | "section:start"
+  | "section:middle"
+  | "section:end"
+  | "section:clear"
+  | "anchor:clear";
 type Props = {
   entries: Entry[];
+  selectedSetIds: Set<string>;
+  onSelectSet: (
+    id: string,
+    modifiers: { toggle: boolean; range: boolean },
+  ) => void;
+  onReorder: (ids: string[], beforeId: string | null) => boolean;
+  onBulkAction: (ids: string[], action: SetBulkAction) => void;
   byId: Map<string, Track>;
   elapsed: number[];
+  playFraction: number;
+  keyNotation: KeyNotation;
+  onToggleKeyNotation: () => void;
   showArtwork: boolean;
   playingId: string | null;
   onPreview: (track: Track) => void;
@@ -33,8 +56,15 @@ type Props = {
 };
 export function SetGraph({
   entries,
+  selectedSetIds,
+  onSelectSet,
+  onReorder,
+  onBulkAction,
   byId,
   elapsed,
+  playFraction,
+  keyNotation,
+  onToggleKeyNotation,
   showArtwork,
   playingId,
   onPreview,
@@ -57,7 +87,40 @@ export function SetGraph({
     x: number;
     y: number;
     anchors: boolean;
+    ids?: string[];
   } | null>(null);
+  const [preview, setPreview] = useState<Entry[] | null>(null);
+  const [dragIds, setDragIds] = useState<string[]>([]);
+  const dragRef = useRef<{
+    ids: string[];
+    source: Entry[];
+    beforeId: string | null;
+    valid: boolean;
+    error: string | null;
+  } | null>(null);
+  const suppressClickUntil = useRef(0);
+  const displayEntries = preview || entries;
+  const menuIds = menu?.ids || (menu ? [menu.id] : []);
+  const multiMenu = menuIds.length > 1;
+  function cancelDrag() {
+    dragRef.current = null;
+    setPreview(null);
+    setDragIds([]);
+    suppressClickUntil.current = Date.now() + 150;
+  }
+  useEffect(() => {
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && dragRef.current) {
+        event.preventDefault();
+        cancelDrag();
+      }
+    };
+    document.addEventListener("keydown", cancel);
+    return () => document.removeEventListener("keydown", cancel);
+  }, []);
+  useEffect(() => {
+    if (dragRef.current && dragRef.current.source !== entries) cancelDrag();
+  }, [entries]);
   const menuRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const activeIndex = entries.findIndex((entry) => entry.trackId === menu?.id);
@@ -96,7 +159,7 @@ export function SetGraph({
     menuRef.current.style.left = `${Math.max(8, Math.min(menu.x, window.innerWidth - bounds.width - 8))}px`;
     menuRef.current.style.top = `${Math.max(8, Math.min(menu.y, window.innerHeight - bounds.height - 8))}px`;
     menuRef.current.querySelector<HTMLButtonElement>("button")?.focus();
-  }, [menu?.id, menu?.anchors]);
+  }, [menu?.id, menu?.anchors, menu?.x, menu?.y, menuIds.length]);
   function openEditor(entry: Entry, index: number) {
     setMenu(null);
     setEditor({
@@ -158,7 +221,7 @@ export function SetGraph({
   const cardWidth = 220;
   let nextX = 18,
     act = 1;
-  const nodes = entries.map((entry, index) => {
+  const nodes = displayEntries.map((entry, index) => {
     const track = byId.get(entry.trackId);
     const node = {
       entry,
@@ -169,19 +232,76 @@ export function SetGraph({
       y: track?.bpm ? 10 + ((high - track.bpm) / (high - low || 1)) * 12 : 22,
     };
     nextX += cardWidth + (entry.breakAfter ? 104 : 30);
-    if (entry.breakAfter && index < entries.length - 1) act++;
+    if (entry.breakAfter && index < displayEntries.length - 1) act++;
     return node;
   });
   const width = Math.max(760, nextX);
+  const nodesById = new Map(nodes.map((node) => [node.entry.trackId, node]));
+  // Keep source DOM nodes stable during native drag; only their positions move.
+  const renderedNodes = entries.map((entry) => nodesById.get(entry.trackId)!);
+  const previewElapsed = new Map<string, number>();
+  let running = 0;
+  for (const entry of displayEntries) {
+    previewElapsed.set(entry.trackId, running);
+    running += (byId.get(entry.trackId)?.duration ?? 0) * playFraction;
+  }
+  function previewDrag(event: React.DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    const drag = dragRef.current;
+    if (!drag) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const pointer =
+      event.clientX - bounds.left + event.currentTarget.scrollLeft;
+    // Hit testing uses the original slots so animated preview cards cannot
+    // move the drop threshold back underneath a stationary pointer.
+    let sourceX = 18;
+    const stationary = entries
+      .map((entry) => {
+        const node = { entry, x: sourceX };
+        sourceX += cardWidth + (entry.breakAfter ? 104 : 30);
+        return node;
+      })
+      .filter((node) => !drag.ids.includes(node.entry.trackId));
+    const beforeId =
+      stationary.find((node) => pointer < node.x + cardWidth / 2)?.entry
+        .trackId ?? null;
+    const next = reorderEntries(entries, drag.ids, beforeId);
+    const error = reorderError(entries, next);
+    dragRef.current = { ...drag, beforeId, valid: error === null, error };
+    event.dataTransfer.dropEffect = error ? "none" : "move";
+    setPreview(error ? null : next);
+    // Scroll toward tracks just beyond the visible graph edge.
+    if (event.clientX > bounds.right - 34) event.currentTarget.scrollLeft += 18;
+    else if (event.clientX < bounds.left + 34)
+      event.currentTarget.scrollLeft -= 18;
+  }
+  function dropGraph(event: React.DragEvent, index?: number) {
+    event.preventDefault();
+    event.stopPropagation();
+    const drag = dragRef.current;
+    if (drag) {
+      if (
+        drag.valid &&
+        canReorderEntries(
+          entries,
+          reorderEntries(entries, drag.ids, drag.beforeId),
+        )
+      )
+        onReorder(drag.ids, drag.beforeId);
+      else if (drag.error) notify(drag.error);
+      cancelDrag();
+      return;
+    }
+    if (event.dataTransfer.types.includes("application/x-crate-set-tracks"))
+      return;
+    onDrop(event, index);
+  }
   return (
     <div className="graph-workspace">
       <div
         className="graph-scroll"
-        onDragOver={(event) => event.preventDefault()}
-        onDrop={(event) => {
-          event.stopPropagation();
-          onDrop(event);
-        }}
+        onDragOver={previewDrag}
+        onDrop={(event) => dropGraph(event)}
       >
         <div className="set-graph" style={{ width }}>
           <svg
@@ -210,31 +330,101 @@ export function SetGraph({
               <p>Add selected songs or drag them up from your library.</p>
             </div>
           )}
-          {nodes.map(({ entry, track, index, x, y, act: actNumber }) =>
+          {renderedNodes.map(({ entry, track, index, x, y, act: actNumber }) =>
             !track ? null : (
               <article
-                className={`graph-card ${entry.anchor ? "anchored" : ""}`}
+                className={`graph-card ${entry.anchor ? "anchored" : ""} ${selectedSetIds.has(entry.trackId) ? "set-selected" : ""} ${dragIds.includes(entry.trackId) ? "dragging" : ""}`}
                 key={entry.trackId}
                 data-track-id={entry.trackId}
                 data-section={entry.section}
                 data-act={actNumber}
+                data-selected={selectedSetIds.has(entry.trackId)}
+                data-preview-index={index}
                 style={{ left: x, top: y, width: cardWidth }}
                 draggable={!entry.locked && entry.anchor?.kind !== "position"}
                 onDragStart={(event) => {
                   event.stopPropagation();
+                  setMenu(null);
+                  const ids = selectedSetIds.has(entry.trackId)
+                    ? entries
+                        .filter((item) => selectedSetIds.has(item.trackId))
+                        .map((item) => item.trackId)
+                    : [entry.trackId];
+                  if (!selectedSetIds.has(entry.trackId))
+                    onSelectSet(entry.trackId, { toggle: false, range: false });
+                  dragRef.current = {
+                    ids,
+                    source: entries,
+                    beforeId: entry.trackId,
+                    valid: true,
+                    error: null,
+                  };
+                  setDragIds(ids);
+                  event.dataTransfer.effectAllowed = "move";
+                  event.dataTransfer.setData(
+                    "application/x-crate-set-tracks",
+                    JSON.stringify(ids),
+                  );
                   event.dataTransfer.setData(
                     "application/x-crate-track",
                     entry.trackId,
                   );
                 }}
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={(event) => {
+                onDragEnd={cancelDrag}
+                onDrop={(event) =>
+                  dropGraph(
+                    event,
+                    entries.findIndex((item) => item.trackId === entry.trackId),
+                  )
+                }
+                onClick={(event) => {
+                  if (
+                    Date.now() < suppressClickUntil.current ||
+                    (event.target as Element).closest("button,input,select")
+                  )
+                    return;
+                  onSelectSet(entry.trackId, {
+                    toggle: event.metaKey || event.ctrlKey,
+                    range: event.shiftKey,
+                  });
+                }}
+                onContextMenu={(event) => {
+                  event.preventDefault();
                   event.stopPropagation();
-                  onDrop(event, index);
+                  const ids = selectedSetIds.has(entry.trackId)
+                    ? entries
+                        .filter((item) => selectedSetIds.has(item.trackId))
+                        .map((item) => item.trackId)
+                    : [entry.trackId];
+                  if (!selectedSetIds.has(entry.trackId))
+                    onSelectSet(entry.trackId, { toggle: false, range: false });
+                  triggerRef.current =
+                    event.currentTarget.querySelector<HTMLButtonElement>(
+                      ".track-options-trigger",
+                    );
+                  setMenu({
+                    id: entry.trackId,
+                    x: event.clientX,
+                    y: event.clientY,
+                    anchors: false,
+                    ids,
+                  });
                 }}
                 tabIndex={0}
                 aria-label={`Set position ${index + 1}: ${track.title}`}
                 onKeyDown={(event) => {
+                  if (
+                    (event.key === " " || event.key === "Enter") &&
+                    event.target === event.currentTarget
+                  ) {
+                    event.preventDefault();
+                    onSelectSet(entry.trackId, {
+                      toggle:
+                        event.metaKey || event.ctrlKey || event.key === " ",
+                      range: event.shiftKey,
+                    });
+                    return;
+                  }
                   if (
                     event.altKey &&
                     ["ArrowLeft", "ArrowRight"].includes(event.key)
@@ -252,7 +442,12 @@ export function SetGraph({
                     className="graph-time"
                     title="Estimated start at your mixing pace"
                   >
-                    ≈ {duration(elapsed[index])}
+                    ≈{" "}
+                    {duration(
+                      preview
+                        ? (previewElapsed.get(entry.trackId) ?? 0)
+                        : elapsed[index],
+                    )}
                   </span>
                   <button
                     className="icon track-options-trigger"
@@ -282,7 +477,14 @@ export function SetGraph({
                   {showArtwork && <Artwork track={track} />}
                   <button
                     className="graph-name"
-                    onClick={() => onInspect(track)}
+                    onClick={(event) => {
+                      if (event.metaKey || event.ctrlKey || event.shiftKey)
+                        onSelectSet(entry.trackId, {
+                          toggle: event.metaKey || event.ctrlKey,
+                          range: event.shiftKey,
+                        });
+                      else onInspect(track);
+                    }}
                   >
                     <strong>{track.title}</strong>
                     <span>{track.artist || "Unknown artist"}</span>
@@ -293,16 +495,12 @@ export function SetGraph({
                     {track.bpm ? Number(track.bpm.toFixed(1)) : "—"}
                     <small>BPM</small>
                   </strong>
-                  <span
+                  <KeyBadge
                     className="graph-key"
-                    title={
-                      entry.semitones
-                        ? `Original ${track.key}; controller shift ${entry.semitones} semitone`
-                        : track.key
-                    }
-                  >
-                    {entry.semitones ? entry.performanceKey : track.key || "—"}
-                  </span>
+                    value={entry.semitones ? entry.performanceKey : track.key}
+                    notation={keyNotation}
+                    onToggle={onToggleKeyNotation}
+                  />
                   {Boolean(entry.semitones) && (
                     <span className="key-shift">
                       {entry.semitones! > 0 ? "+" : ""}
@@ -392,7 +590,11 @@ export function SetGraph({
             ref={menuRef}
             className="track-menu"
             role="menu"
-            aria-label={`Options for ${activeTrack.title}`}
+            aria-label={
+              multiMenu
+                ? `Options for ${menuIds.length} selected tracks`
+                : `Options for ${activeTrack.title}`
+            }
             style={{ position: "fixed", left: menu.x, top: menu.y }}
             onKeyDown={(event) => {
               const items = Array.from(
@@ -418,199 +620,287 @@ export function SetGraph({
               items[next]?.focus();
             }}
           >
-            <div className="track-menu-title">{activeTrack.title}</div>
-            <button
-              role="menuitem"
-              aria-label="Anchors"
-              aria-expanded={menu.anchors}
-              onClick={() => setMenu({ ...menu, anchors: !menu.anchors })}
-            >
-              Anchors <span>›</span>
-            </button>
-            {menu.anchors && (
-              <div className="anchor-submenu" role="group" aria-label="Anchors">
+            {multiMenu ? (
+              <>
+                <div className="track-menu-title">
+                  {menuIds.length} selected songs
+                </div>
+                <div
+                  className="menu-placement"
+                  role="group"
+                  aria-label="Prefer section"
+                >
+                  <span>Prefer section</span>
+                  {(["start", "middle", "end"] as const).map((section) => (
+                    <button
+                      key={section}
+                      role="menuitem"
+                      onClick={() =>
+                        action(() =>
+                          onBulkAction(menuIds, `section:${section}`),
+                        )
+                      }
+                    >
+                      {section[0].toUpperCase() + section.slice(1)}
+                    </button>
+                  ))}
+                </div>
                 <button
                   role="menuitem"
                   onClick={() =>
-                    action(() =>
-                      onChangeEntry(activeEntry.trackId, {
-                        anchor: { kind: "progress", value: "0" },
-                      }),
-                    )
+                    action(() => onBulkAction(menuIds, "section:clear"))
                   }
                 >
-                  First song
-                </button>
-                <button
-                  role="menuitem"
-                  onClick={() =>
-                    action(() =>
-                      onChangeEntry(activeEntry.trackId, {
-                        anchor: { kind: "progress", value: "100" },
-                      }),
-                    )
-                  }
-                >
-                  Last song
+                  Clear sections
                 </button>
                 <button
                   role="menuitem"
                   onClick={() =>
-                    action(() =>
-                      onChangeEntry(activeEntry.trackId, {
-                        anchor: {
-                          kind: "position",
-                          value: String(activeIndex + 1),
-                        },
-                      }),
-                    )
+                    action(() => onBulkAction(menuIds, "mustPlay"))
                   }
                 >
-                  Pin here
+                  Must play selected
                 </button>
                 <button
                   role="menuitem"
-                  onClick={() => openEditor(activeEntry, activeIndex)}
+                  onClick={() => action(() => onBulkAction(menuIds, "lock"))}
                 >
-                  Choose position or time…
+                  Lock selected positions
                 </button>
                 <button
                   role="menuitem"
-                  disabled={!activeEntry.anchor}
+                  onClick={() => action(() => onBulkAction(menuIds, "unlock"))}
+                >
+                  Unlock selected positions
+                </button>
+                <button
+                  role="menuitem"
                   onClick={() =>
-                    action(() =>
-                      onChangeEntry(activeEntry.trackId, { anchor: undefined }),
-                    )
+                    action(() => onBulkAction(menuIds, "anchor:clear"))
                   }
                 >
-                  Clear anchor
+                  Clear anchors
                 </button>
-              </div>
-            )}
-            <div
-              className="menu-placement"
-              role="group"
-              aria-label="Prefer section"
-            >
-              <span>Prefer section</span>
-              {(["start", "middle", "end"] as const).map((section) => (
+                <button
+                  className="menu-remove"
+                  role="menuitem"
+                  onClick={() => action(() => onBulkAction(menuIds, "remove"))}
+                >
+                  Remove selected from set
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="track-menu-title">{activeTrack.title}</div>
+                <button
+                  role="menuitem"
+                  aria-label="Anchors"
+                  aria-expanded={menu.anchors}
+                  onClick={() => setMenu({ ...menu, anchors: !menu.anchors })}
+                >
+                  Anchors <span>›</span>
+                </button>
+                {menu.anchors && (
+                  <div
+                    className="anchor-submenu"
+                    role="group"
+                    aria-label="Anchors"
+                  >
+                    <button
+                      role="menuitem"
+                      onClick={() =>
+                        action(() =>
+                          onChangeEntry(activeEntry.trackId, {
+                            anchor: { kind: "progress", value: "0" },
+                          }),
+                        )
+                      }
+                    >
+                      First song
+                    </button>
+                    <button
+                      role="menuitem"
+                      onClick={() =>
+                        action(() =>
+                          onChangeEntry(activeEntry.trackId, {
+                            anchor: { kind: "progress", value: "100" },
+                          }),
+                        )
+                      }
+                    >
+                      Last song
+                    </button>
+                    <button
+                      role="menuitem"
+                      onClick={() =>
+                        action(() =>
+                          onChangeEntry(activeEntry.trackId, {
+                            anchor: {
+                              kind: "position",
+                              value: String(activeIndex + 1),
+                            },
+                          }),
+                        )
+                      }
+                    >
+                      Pin here
+                    </button>
+                    <button
+                      role="menuitem"
+                      onClick={() => openEditor(activeEntry, activeIndex)}
+                    >
+                      Choose position or time…
+                    </button>
+                    <button
+                      role="menuitem"
+                      disabled={!activeEntry.anchor}
+                      onClick={() =>
+                        action(() =>
+                          onChangeEntry(activeEntry.trackId, {
+                            anchor: undefined,
+                          }),
+                        )
+                      }
+                    >
+                      Clear anchor
+                    </button>
+                  </div>
+                )}
+                <div
+                  className="menu-placement"
+                  role="group"
+                  aria-label="Prefer section"
+                >
+                  <span>Prefer section</span>
+                  {(["start", "middle", "end"] as const).map((section) => (
+                    <button
+                      role="menuitemcheckbox"
+                      key={section}
+                      aria-checked={activeEntry.section === section}
+                      onClick={() =>
+                        action(() =>
+                          onChangeEntry(activeEntry.trackId, { section }),
+                        )
+                      }
+                    >
+                      {section[0].toUpperCase() + section.slice(1)}
+                      {activeEntry.section === section && <Check size={12} />}
+                    </button>
+                  ))}
+                  {activeEntry.section && (
+                    <button
+                      role="menuitem"
+                      onClick={() =>
+                        action(() =>
+                          onChangeEntry(activeEntry.trackId, {
+                            section: undefined,
+                          }),
+                        )
+                      }
+                    >
+                      Clear section
+                    </button>
+                  )}
+                </div>
                 <button
                   role="menuitemcheckbox"
-                  key={section}
-                  aria-checked={activeEntry.section === section}
-                  onClick={() =>
-                    action(() =>
-                      onChangeEntry(activeEntry.trackId, { section }),
-                    )
-                  }
+                  aria-checked={must.has(activeEntry.trackId)}
+                  onClick={() => action(() => onMust(activeEntry.trackId))}
                 >
-                  {section[0].toUpperCase() + section.slice(1)}
-                  {activeEntry.section === section && <Check size={12} />}
+                  Must play{" "}
+                  {must.has(activeEntry.trackId) && <Check size={13} />}
                 </button>
-              ))}
-              {activeEntry.section && (
                 <button
-                  role="menuitem"
+                  role="menuitemcheckbox"
+                  aria-checked={activeEntry.locked}
                   onClick={() =>
                     action(() =>
                       onChangeEntry(activeEntry.trackId, {
-                        section: undefined,
+                        locked: !activeEntry.locked,
                       }),
                     )
                   }
                 >
-                  Clear section
+                  {activeEntry.locked ? "Unlock position" : "Lock position"}
                 </button>
-              )}
-            </div>
-            <button
-              role="menuitemcheckbox"
-              aria-checked={must.has(activeEntry.trackId)}
-              onClick={() => action(() => onMust(activeEntry.trackId))}
-            >
-              Must play {must.has(activeEntry.trackId) && <Check size={13} />}
-            </button>
-            <button
-              role="menuitemcheckbox"
-              aria-checked={activeEntry.locked}
-              onClick={() =>
-                action(() =>
-                  onChangeEntry(activeEntry.trackId, {
-                    locked: !activeEntry.locked,
-                  }),
-                )
-              }
-            >
-              {activeEntry.locked ? "Unlock position" : "Lock position"}
-            </button>
-            {activeIndex < entries.length - 1 && (
-              <button
-                role="menuitemcheckbox"
-                aria-checked={activeEntry.transitionLocked}
-                onClick={() => {
-                  if (activeEntry.breakAfter && !activeEntry.transitionLocked) {
-                    notify(
-                      "Remove the act break before locking a pair across it.",
+                {activeIndex < entries.length - 1 && (
+                  <button
+                    role="menuitemcheckbox"
+                    aria-checked={activeEntry.transitionLocked}
+                    onClick={() => {
+                      if (
+                        activeEntry.breakAfter &&
+                        !activeEntry.transitionLocked
+                      ) {
+                        notify(
+                          "Remove the act break before locking a pair across it.",
+                        );
+                        return;
+                      }
+                      action(() =>
+                        onChangeEntry(activeEntry.trackId, {
+                          transitionLocked: !activeEntry.transitionLocked,
+                        }),
+                      );
+                    }}
+                  >
+                    {activeEntry.transitionLocked
+                      ? "Unlock next pair"
+                      : "Lock next pair"}
+                  </button>
+                )}
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    if (
+                      activeEntry.transitionLocked &&
+                      !activeEntry.breakAfter
+                    ) {
+                      notify(
+                        "Unlock the next pair before adding an act break.",
+                      );
+                      return;
+                    }
+                    action(() =>
+                      onChangeEntry(activeEntry.trackId, {
+                        breakAfter: !activeEntry.breakAfter,
+                      }),
                     );
-                    return;
-                  }
-                  action(() =>
-                    onChangeEntry(activeEntry.trackId, {
-                      transitionLocked: !activeEntry.transitionLocked,
-                    }),
-                  );
-                }}
-              >
-                {activeEntry.transitionLocked
-                  ? "Unlock next pair"
-                  : "Lock next pair"}
-              </button>
+                  }}
+                >
+                  {activeEntry.breakAfter
+                    ? "Remove act break"
+                    : "Add act break after song"}
+                </button>
+                <div className="menu-moves">
+                  <button
+                    role="menuitem"
+                    disabled={activeIndex === 0}
+                    onClick={() =>
+                      action(() => onMove(activeIndex, activeIndex - 1))
+                    }
+                  >
+                    Move left
+                  </button>
+                  <button
+                    role="menuitem"
+                    disabled={activeIndex === entries.length - 1}
+                    onClick={() =>
+                      action(() => onMove(activeIndex, activeIndex + 1))
+                    }
+                  >
+                    Move right
+                  </button>
+                </div>
+                <button
+                  className="menu-remove"
+                  role="menuitem"
+                  onClick={() => action(() => onRemove(activeEntry.trackId))}
+                >
+                  Remove from set
+                </button>
+              </>
             )}
-            <button
-              role="menuitem"
-              onClick={() => {
-                if (activeEntry.transitionLocked && !activeEntry.breakAfter) {
-                  notify("Unlock the next pair before adding an act break.");
-                  return;
-                }
-                action(() =>
-                  onChangeEntry(activeEntry.trackId, {
-                    breakAfter: !activeEntry.breakAfter,
-                  }),
-                );
-              }}
-            >
-              {activeEntry.breakAfter
-                ? "Remove act break"
-                : "Add act break after song"}
-            </button>
-            <div className="menu-moves">
-              <button
-                role="menuitem"
-                disabled={activeIndex === 0}
-                onClick={() =>
-                  action(() => onMove(activeIndex, activeIndex - 1))
-                }
-              >
-                Move left
-              </button>
-              <button
-                role="menuitem"
-                disabled={activeIndex === entries.length - 1}
-                onClick={() =>
-                  action(() => onMove(activeIndex, activeIndex + 1))
-                }
-              >
-                Move right
-              </button>
-            </div>
-            <button
-              className="menu-remove"
-              role="menuitem"
-              onClick={() => action(() => onRemove(activeEntry.trackId))}
-            >
-              Remove from set
-            </button>
           </div>,
           document.body,
         )}

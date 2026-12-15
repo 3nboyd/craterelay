@@ -243,6 +243,13 @@ class Catalog:
         if not isinstance(preferences,dict) or not isinstance(preferences.get('showArtwork'),bool) or preferences.get('previewStart') not in ['middle','beginning'] or preferences.get('defaultExport') not in ['txt','m3u8','vdjfolder','json']:
             raise ValueError('Invalid application settings.')
         preferences={**preferences,'scoring':migrate_scoring(preferences.get('scoring',SCORING_DEFAULTS))}
+        for key,allowed in (('keyNotation',('standard','camelot')),
+                            ('libraryView',('tiles','rows','double')),
+                            ('sideLibraryView',('tiles','rows','double'))):
+            if preferences.get(key,PREFERENCES[key]) not in allowed:
+                raise ValueError('Invalid application setting: '+key)
+        if not isinstance(preferences.get('sideLibraryOpen',False),bool):
+            raise ValueError('Invalid side library visibility.')
         validate_planning_preferences(preferences)
         clean={key:preferences.get(key,value) for key,value in PREFERENCES.items()}
         with self.db:self.db.execute("INSERT OR REPLACE INTO settings VALUES('preferences',?)",(json.dumps(clean),))

@@ -18,6 +18,10 @@ No account, uploads, subscriptions, or cloud service. Your music and DJ database
 
 The set spans the top of the workspace, with a compact library below it. Assign one or several songs to Start, Middle or End to prefer the first, middle or final third of their act. These are flexible preferences; exact pins and locks take priority. The app does not estimate energy from BPM or analyze song energy. Timing uses your chosen song fraction, so it is a planning estimate rather than a rendered mix with measured overlaps.
 
+Drag songs in the set to see their new positions before dropping. Use Cmd/Ctrl-click or Shift-click to select several songs, then drag them together or right-click for group actions. In the library, checkboxes also select tracks. Start/Middle/End preferences are explicit menu actions, and **Clear section preference** removes them.
+
+Choose **Squares**, **Rows** or **Double** above the library. **Open side list** gives each pane its own source, search and view, so you can browse two lists together. Click any key badge to switch the whole workspace between standard and Camelot notation; matching wheel positions share a color. This changes display only. **Generate** sits at the bottom right of the set viewer.
+
 ![Song options with anchor shortcuts](docs/screenshots/song-options.png)
 
 ![Tempo–harmony balance and one-click mixing pace](docs/screenshots/settings.png)
@@ -62,6 +66,7 @@ For hot reload, run `npm run dev`, then launch Electron with `CRATE_DEV_URL=http
 
 ```sh
 npm test                 # Python core, import, project and persistence tests
+npm run test:ui-models   # group moves, constraints and key notation
 npm run test:audio       # local audio streaming and seeking
 npm run build            # TypeScript + production UI
 npm run test:release     # isolated Electron walkthrough, fictional library + screenshots

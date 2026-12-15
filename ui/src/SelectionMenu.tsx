@@ -1,0 +1,98 @@
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { createPortal } from "react-dom";
+export type SelectionAction = {
+  label: string;
+  onSelect: () => void;
+  disabled?: boolean;
+  danger?: boolean;
+};
+export function SelectionMenu({
+  title,
+  x,
+  y,
+  actions,
+  onClose,
+}: {
+  title: string;
+  x: number;
+  y: number;
+  actions: SelectionAction[];
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useLayoutEffect(() => {
+    const menu = ref.current;
+    if (!menu) return;
+    const r = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(8, Math.min(x, innerWidth - r.width - 8))}px`;
+    menu.style.top = `${Math.max(8, Math.min(y, innerHeight - r.height - 8))}px`;
+    menu.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+  }, [x, y]);
+  useEffect(() => {
+    const outside = (e: PointerEvent) => {
+      if (e.target instanceof Node && !ref.current?.contains(e.target))
+        close.current();
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        close.current();
+      }
+    };
+    const resized = () => close.current();
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    window.addEventListener("resize", resized);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+      window.removeEventListener("resize", resized);
+    };
+  }, []);
+  return createPortal(
+    <div
+      ref={ref}
+      role="menu"
+      aria-label={title}
+      className="selection-menu"
+      style={{ left: x, top: y }}
+      onKeyDown={(e) => {
+        const buttons = [
+          ...e.currentTarget.querySelectorAll<HTMLButtonElement>(
+            "button:not(:disabled)",
+          ),
+        ];
+        const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          buttons[
+            (i + (e.key === "ArrowDown" ? 1 : buttons.length - 1)) %
+              buttons.length
+          ]?.focus();
+        } else if (e.key === "Home" || e.key === "End") {
+          e.preventDefault();
+          buttons[e.key === "Home" ? 0 : buttons.length - 1]?.focus();
+        } else if (e.key === "Tab") onClose();
+      }}
+    >
+      <div className="track-menu-title">{title}</div>
+      {actions.map((a) => (
+        <button
+          role="menuitem"
+          key={a.label}
+          disabled={a.disabled}
+          className={a.danger ? "menu-remove" : ""}
+          onClick={() => {
+            a.onSelect();
+            onClose();
+          }}
+        >
+          {a.label}
+        </button>
+      ))}
+    </div>,
+    document.body,
+  );
+}

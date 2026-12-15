@@ -62,7 +62,7 @@ class CatalogTests(unittest.TestCase):
   self.assertTrue(self.catalog.load()['workspace']['brief']['allowSemitoneShift'])
   self.assertEqual(self.catalog.export_content(w,'txt'),'A set\n\n1. Artist — A & B\n')
  def test_app_preferences_roundtrip(self):
-  preferences={'showArtwork':False,'previewStart':'beginning','defaultExport':'m3u8','playFraction':0.5,'scoring':{'tempoWeight':2,'keyWeight':0}}
+  preferences={'showArtwork':False,'previewStart':'beginning','defaultExport':'m3u8','playFraction':0.5,'scoring':{'tempoWeight':2,'keyWeight':0},'keyNotation':'camelot','libraryView':'tiles','sideLibraryView':'double','sideLibraryOpen':True}
   self.catalog.save_preferences(preferences);self.assertEqual(self.catalog.load()['preferences'],preferences)
   with self.assertRaises(ValueError):self.catalog.save_preferences({'showArtwork':'yes'})
 
@@ -129,6 +129,25 @@ class CatalogTests(unittest.TestCase):
   old['brief'].update(mode='tracks',target=30)
   old['draft'][0]['anchor']={'kind':'progress','value':'50'}
   self.assertEqual(migrate_workspace(old)['draft'],old['draft'])
+
+ def test_old_preferences_receive_library_defaults(self):
+  old={'showArtwork':False,'previewStart':'beginning','defaultExport':'txt',
+       'playFraction':.5,'scoring':{'tempoWeight':1,'keyWeight':1}}
+  with self.catalog.db:self.catalog.db.execute("INSERT OR REPLACE INTO settings VALUES('preferences',?)",(json.dumps(old),))
+  loaded=self.catalog.get_preferences()
+  self.assertEqual({key:loaded[key] for key in ('keyNotation','libraryView','sideLibraryView','sideLibraryOpen')},
+                   {'keyNotation':'standard','libraryView':'double','sideLibraryView':'rows','sideLibraryOpen':False})
+  self.assertEqual(self.catalog.save_preferences(old),loaded)
+
+ def test_invalid_library_preferences_do_not_replace_saved_values(self):
+  defaults=self.catalog.get_preferences()
+  self.catalog.save_preferences(defaults)
+  for key,bad in [('keyNotation','openkey'),('keyNotation',None),
+                  ('libraryView','grid'),('sideLibraryView','list'),
+                  ('sideLibraryOpen',1),('sideLibraryOpen','false')]:
+   with self.subTest(key=key,bad=bad):
+    with self.assertRaises(ValueError):self.catalog.save_preferences({**defaults,key:bad})
+    self.assertEqual(self.catalog.get_preferences(),defaults)
 
 
 if __name__=='__main__':unittest.main()

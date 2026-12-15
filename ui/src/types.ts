@@ -111,6 +111,10 @@ export const defaultScoring: TransitionScoring = {
   keyWeight: 1,
 };
 export type Preferences = {
+  keyNotation: "standard" | "camelot";
+  libraryView: "tiles" | "rows" | "double";
+  sideLibraryView: "tiles" | "rows" | "double";
+  sideLibraryOpen: boolean;
   showArtwork: boolean;
   scoring: TransitionScoring;
   playFraction: number;
@@ -118,6 +122,7 @@ export type Preferences = {
   defaultExport: "txt" | "m3u8" | "vdjfolder" | "json";
 };
 export const defaultPreferences: Preferences = {
+  keyNotation: "standard", libraryView: "double", sideLibraryView: "rows", sideLibraryOpen: false,
   showArtwork: true,
   scoring: defaultScoring,
   playFraction: 0.75,
