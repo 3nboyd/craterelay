@@ -16,7 +16,7 @@ No account, uploads, subscriptions, or cloud service. Your music and DJ database
 
 **Settings** has one Tempo ↔ Harmony slider: move left to favor similar tempos or right to favor compatible keys. Genre never affects the order. Choose how much of each song you usually play: quick mixes (25%), 50%, 75%, or full songs. The set shows both estimated playing time and the sum of full song durations.
 
-The set spans the top of the workspace, with a compact library below it. Assign one or several songs to Start, Middle or End to prefer the first, middle or final third of their act. These are flexible preferences; exact pins and locks take priority. The app does not estimate energy from BPM or analyze song energy. Timing uses your chosen song fraction, so it is a planning estimate rather than a rendered mix with measured overlaps.
+The set spans the top of the workspace, with a compact library below it. A small running-order list beside the map shows every song with its cover, key and BPM; it scrolls independently and follows edits to the set. Assign one or several songs to Start, Middle or End to prefer the first, middle or final third of their act. These are flexible preferences; exact pins and locks take priority. The app does not estimate energy from BPM or analyze song energy. Timing uses your chosen song fraction, so it is a planning estimate rather than a rendered mix with measured overlaps.
 
 Drag songs in the set to see their new positions before dropping. Use Cmd/Ctrl-click or Shift-click to select several songs, then drag them together or right-click for group actions. In the library, checkboxes also select tracks. Start/Middle/End preferences are explicit menu actions, and **Clear section preference** removes them.
 

@@ -24,6 +24,7 @@ import {
 import { usePreview } from "./usePreview";
 import { PreviewBar } from "./PreviewBar";
 import { SetGraph } from "./SetGraph";
+import { SetOutline } from "./SetOutline";
 import type { SetBulkAction } from "./SetGraph";
 import { reorderEntries, reorderError } from "./dragging";
 import { LibraryPane } from "./LibraryPane";
@@ -1219,31 +1220,41 @@ export function App() {
                     <Pin size={12} />
                   </span>
                 </div>
-                <SetGraph
-                  entries={workspace.draft}
-                  selectedSetIds={setSelection}
-                  onSelectSet={selectSet}
-                  onReorder={reorderSet}
-                  onBulkAction={bulkSet}
-                  playFraction={playFraction}
-                  keyNotation={preferences.keyNotation}
-                  onToggleKeyNotation={toggleKeys}
-                  byId={byId}
-                  elapsed={elapsed}
-                  showArtwork={preferences.showArtwork}
-                  playingId={player.playing ? player.track?.id || null : null}
-                  onPreview={player.toggle}
-                  onInspect={setInspect}
-                  onChangeEntry={setEntry}
-                  onMove={move}
-                  onRemove={(id) =>
-                    editDraft(workspace.draft.filter((e) => e.trackId !== id))
-                  }
-                  onDrop={drop}
-                  must={must}
-                  onMust={(id) => toggleRule(id, "mustPlay")}
-                  notify={notify}
-                />
+                <div className="set-viewers">
+                  <SetGraph
+                    entries={workspace.draft}
+                    selectedSetIds={setSelection}
+                    onSelectSet={selectSet}
+                    onReorder={reorderSet}
+                    onBulkAction={bulkSet}
+                    playFraction={playFraction}
+                    keyNotation={preferences.keyNotation}
+                    onToggleKeyNotation={toggleKeys}
+                    byId={byId}
+                    elapsed={elapsed}
+                    showArtwork={preferences.showArtwork}
+                    playingId={player.playing ? player.track?.id || null : null}
+                    onPreview={player.toggle}
+                    onInspect={setInspect}
+                    onChangeEntry={setEntry}
+                    onMove={move}
+                    onRemove={(id) =>
+                      editDraft(workspace.draft.filter((e) => e.trackId !== id))
+                    }
+                    onDrop={drop}
+                    must={must}
+                    onMust={(id) => toggleRule(id, "mustPlay")}
+                    notify={notify}
+                  />
+                  <SetOutline
+                    entries={workspace.draft}
+                    byId={byId}
+                    showArtwork={preferences.showArtwork}
+                    keyNotation={preferences.keyNotation}
+                    onToggleKeyNotation={toggleKeys}
+                    onInspect={setInspect}
+                  />
+                </div>
                 <div className="set-health">
                   <span>
                     {missingMust

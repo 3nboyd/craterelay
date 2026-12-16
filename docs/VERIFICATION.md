@@ -1,6 +1,6 @@
-# Verification — 0.5.0
+# Verification — 0.5.1
 
-Checked December 14, 2026 on Apple Silicon macOS. All public screenshots use fictional tracks. Personal catalogs and music are not needed for these checks.
+Checked December 16, 2026 on Apple Silicon macOS. All public screenshots use fictional tracks. Personal catalogs and music are not needed for these checks.
 
 ## Repeatable source checks
 
@@ -14,7 +14,7 @@ Checked December 14, 2026 on Apple Silicon macOS. All public screenshots use fic
 | `npm run test:preview`                    | Generated local WAV plays from its midpoint, pauses and resumes                                                                                                                        |
 | `npm audit --omit=dev --audit-level=high` | No production dependency vulnerabilities reported at this checkpoint                                                                                                                   |
 
-The desktop walkthrough also checks live group drag previews without saving on hover, canceled drags, one-step Undo, multi-selection right-click actions, all three library layouts, independent side-list search and source selection, global key-notation toggling and color stability, persisted display preferences, and the accent-colored Generate button at the bottom right.
+The desktop walkthrough also checks that the compact running-order list matches the saved set, and live group drag previews without saving on hover, canceled drags, one-step Undo, multi-selection right-click actions, all three library layouts, independent side-list search and source selection, global key-notation toggling and color stability, persisted display preferences, and the accent-colored Generate button at the bottom right.
 
 The desktop walkthrough checks compact song menus, first/last anchor shortcuts, act membership and closing songs, zero musical boundary costs, act exports/restart persistence, the full-width set above a dense two-column library, and all-pool arrangement, unique IDs, fixed opener, timed anchor overriding a flexible section preference, position/pair locks, manual reorder/undo, failure preserving the draft, pace summaries, tempo–harmony balance and one-click settings persistence, all four export formats, restart persistence, native CSV import, source immutability, minimum 1100×720 layout and absence of renderer errors. It verifies at least 12 fully visible library tracks at 1440×900 and 8 at 1100×720, along with complete card bounds. It writes screenshots and fixture files to an isolated ignored `work/release-check-*` directory.
 
@@ -22,7 +22,7 @@ Independent review also exercised 80 adversarial constraint cases combining fixe
 
 ## Packaging
 
-The Apple Silicon macOS app is built locally with the bundled Python core. DMG packaging and checksums were verified for 0.3.0; this 0.5.0 pass rebuilt and exercised the app bundle. The same isolated release walkthrough is run against the packaged `.app`, not only the development Electron process. Generated packages stay outside Git.
+The Apple Silicon macOS app is built locally with the bundled Python core. DMG packaging and checksums were verified for 0.3.0; this 0.5.1 pass rebuilt and exercised the app bundle. The same isolated release walkthrough is run against the packaged `.app`, not only the development Electron process. Generated packages stay outside Git.
 
 ```sh
 npm run package:mac

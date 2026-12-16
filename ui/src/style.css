@@ -3872,16 +3872,70 @@ input[type="checkbox"]:checked:after {
 }
 
 /* Keep browsing dense while reserving room for the set action. */
-.workspace-grid { grid-template-rows: 286px minmax(210px, 1fr); }
-.set-graph { height: 180px; min-height: 180px; }
-.graph-scroll { min-height: 170px; }
-.library-pane .library-track-rows, .library-pane .library-track-double { min-height: 39px; padding-top: 2px; padding-bottom: 2px; }
-.library-pane-header { padding-top: 7px; padding-bottom: 5px; }
-.library-pane-footer { padding-top: 5px; padding-bottom: 5px; }
-@media (max-height: 780px) {
-  .workspace-grid { grid-template-rows: 272px minmax(190px, 1fr); }
-  .library-pane-header { padding-top: 5px; padding-bottom: 4px; }
-  .library-pane-tools, .library-pane-selection { padding-bottom: 5px; }
-  .library-pane .library-track-rows, .library-pane .library-track-double { min-height: 35px; }
+.workspace-grid {
+  grid-template-rows: 286px minmax(210px, 1fr);
 }
-.plan-details:not([open]) { position: absolute; bottom: 8px; left: 12px; z-index: 4; padding: 0; border: 0; background: transparent; }
+.set-graph {
+  height: 180px;
+  min-height: 180px;
+}
+.graph-scroll {
+  min-height: 170px;
+}
+.library-pane .library-track-rows,
+.library-pane .library-track-double {
+  min-height: 39px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+.library-pane-header {
+  padding-top: 7px;
+  padding-bottom: 5px;
+}
+.library-pane-footer {
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+@media (max-height: 780px) {
+  .workspace-grid {
+    grid-template-rows: 272px minmax(190px, 1fr);
+  }
+  .library-pane-header {
+    padding-top: 5px;
+    padding-bottom: 4px;
+  }
+  .library-pane-tools,
+  .library-pane-selection {
+    padding-bottom: 5px;
+  }
+  .library-pane .library-track-rows,
+  .library-pane .library-track-double {
+    min-height: 35px;
+  }
+}
+.plan-details:not([open]) {
+  position: absolute;
+  bottom: 8px;
+  left: 12px;
+  z-index: 4;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.set-viewers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.set-viewers > .graph-workspace {
+  min-width: 0;
+}
+@media (max-width: 1200px) {
+  .set-viewers {
+    grid-template-columns: minmax(0, 1fr) 250px;
+  }
+}

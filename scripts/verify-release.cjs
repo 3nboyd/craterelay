@@ -110,6 +110,32 @@ let app;
   await expect(page.locator(".graph-name strong").first()).toHaveText(
     titles[0],
   );
+  await expect(
+    page.getByRole("region", { name: "Set running order", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator(".set-outline li")).toHaveCount(8);
+  const outlineIds = async () =>
+    page
+      .locator(".set-outline li")
+      .evaluateAll((rows) => rows.map((row) => row.dataset.trackId));
+  const savedIds = async () =>
+    (await page.evaluate(() => window.crate.load())).workspace.draft.map(
+      (entry) => entry.trackId,
+    );
+  await expect.poll(outlineIds).toEqual(await savedIds());
+  const outlineBounds = await page.locator(".set-outline").boundingBox();
+  const mapBounds = await page.locator(".graph-workspace").boundingBox();
+  if (outlineBounds.x < mapBounds.x + mapBounds.width - 1)
+    throw new Error("Running order overlaps map");
+  await page.locator(".set-outline li").last().scrollIntoViewIfNeeded();
+  await expect(page.locator(".set-outline li").last()).toBeInViewport();
+  await page.locator(".set-outline-list").evaluate((list) => {
+    list.scrollTop = 0;
+  });
+
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0].setSize(1800, 950),
+  );
   // Real native drag: local preview must not write the catalog; one drop is one undo.
   const initialOrder = (
     await page.evaluate(() => window.crate.load())
@@ -187,6 +213,10 @@ let app;
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.locator('.graph-card[data-section="end"]')).toHaveCount(0);
   const mainLibrary = () => page.locator(".library-pane").first();
+  await expect.poll(outlineIds).toEqual(await savedIds());
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0].setSize(1500, 950),
+  );
   const viewSwitch = page.getByRole("group", {
     name: "Library view",
     exact: true,
@@ -228,6 +258,9 @@ let app;
   await graphKey.click();
   await expect(graphKey).not.toHaveText(originalKey);
   const toggledKey = await graphKey.innerText();
+  await expect(
+    page.locator(".set-outline li").first().locator(".key-badge"),
+  ).toHaveText(toggledKey);
   await expect(
     mainLibrary().locator(".library-track").first().locator(".key-badge"),
   ).toHaveText(toggledKey);
@@ -727,6 +760,7 @@ let app;
           "three library views and independent side list",
           "global standard/Camelot toggle with stable key color",
           "Generate at bottom right",
+          "compact running order matches saved set",
           "complete card bounds",
           "no renderer errors",
         ],
