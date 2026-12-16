@@ -14,6 +14,10 @@ def run():
             request=json.loads(line); method=request['method']; args=request.get('args',{})
             if method=='load':result=catalog.load()
             elif method=='import':result=catalog.import_library(**args)
+            elif method=='switchLibrary':result=catalog.switch_library(args['libraryId'])
+            elif method=='discoverLibraries':
+                from craterelay.native_import import discover
+                result=discover(args['folder'])
             elif method=='save':result=catalog.save_workspace(args['workspace'])
             elif method=='export':result={'content':catalog.export_content(args['workspace'],args['format'])}
             elif method=='preferences':result=catalog.save_preferences(args['preferences'])

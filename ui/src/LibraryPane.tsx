@@ -1,9 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
-import { Search } from "lucide-react";
+import { ArrowDownWideNarrow, Filter, LayoutGrid, Search } from "lucide-react";
 import type { Track } from "./types";
 import type { KeyNotation } from "./keys";
 import { LibraryTrackRow } from "./LibraryTrackRow";
+import { IconMenu } from "./IconMenu";
 import "./LibraryPane.css";
 
 const emptySet: ReadonlySet<string> = new Set();
@@ -36,7 +37,10 @@ export type LibraryPaneProps = {
   onSortChange: (value: string) => void;
   metadataFilter: string;
   onMetadataFilterChange: (value: string) => void;
-  sourcePicker?: ReactNode;
+  onViewChange?: (view: LibraryView) => void;
+  hideSearch?: boolean;
+  onSourceDrop?: (source: string) => void;
+  tabs?: ReactNode;
   toolbar?: ReactNode;
   showArtwork?: boolean;
   showFolder?: boolean;
@@ -75,7 +79,10 @@ export function LibraryPane({
   onSortChange,
   metadataFilter,
   onMetadataFilterChange,
-  sourcePicker,
+  onViewChange,
+  hideSearch = false,
+  onSourceDrop,
+  tabs,
   toolbar,
   showArtwork = true,
   showFolder = false,
@@ -91,6 +98,12 @@ export function LibraryPane({
   onImport,
 }: LibraryPaneProps) {
   const scroll = useRef<HTMLDivElement>(null);
+  const [sourceDrag, setSourceDrag] = useState(false);
+  useEffect(() => {
+    const clearSourceDrag = () => setSourceDrag(false);
+    document.addEventListener("dragend", clearSourceDrag, true);
+    return () => document.removeEventListener("dragend", clearSourceDrag, true);
+  }, []);
   useEffect(() => {
     if (scroll.current) scroll.current.scrollTop = 0;
   }, [title, query, sort, metadataFilter]);
@@ -128,7 +141,43 @@ export function LibraryPane({
     );
   }
   return (
-    <section className={`library-pane library-pane-${view}`} aria-label={title}>
+    <section
+      className={`library-pane library-pane-${view} ${sourceDrag ? "source-drop-active" : ""}`}
+      aria-label={title}
+      onDragEnter={(event) => {
+        if (
+          onSourceDrop &&
+          event.dataTransfer.types.includes("application/x-crate-source")
+        )
+          setSourceDrag(true);
+      }}
+      onDragLeave={(event) => {
+        if (
+          !(event.relatedTarget instanceof Node) ||
+          !event.currentTarget.contains(event.relatedTarget)
+        )
+          setSourceDrag(false);
+      }}
+      onDragOver={(event) => {
+        if (
+          onSourceDrop &&
+          event.dataTransfer.types.includes("application/x-crate-source")
+        )
+          event.preventDefault();
+      }}
+      onDrop={(event) => {
+        setSourceDrag(false);
+        if (
+          !onSourceDrop ||
+          !event.dataTransfer.types.includes("application/x-crate-source")
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        const source = event.dataTransfer.getData("application/x-crate-source");
+        if (source) onSourceDrop(source);
+      }}
+    >
       <header className="library-pane-header">
         <h2>{title}</h2>
         <div className="library-pane-toolbar">
@@ -140,46 +189,65 @@ export function LibraryPane({
           )}
         </div>
       </header>
-      {sourcePicker && (
-        <div className="library-pane-source">{sourcePicker}</div>
-      )}
-      <div className="library-pane-tools">
-        <label className="library-pane-search">
-          <Search size={15} />
-          <input
-            aria-label={`Search ${title}`}
-            placeholder="Search tracks"
-            value={query}
-            onChange={(event) => onQueryChange(event.target.value)}
-          />
-          {query && (
-            <button
-              aria-label={`Clear search ${title}`}
-              onClick={() => onQueryChange("")}
-            >
-              ×
-            </button>
-          )}
-        </label>
-        <select
-          aria-label={`Sort ${title}`}
+      <div
+        className={`library-pane-tools ${hideSearch ? "without-search" : ""}`}
+      >
+        {!hideSearch && (
+          <label className="library-pane-search">
+            <Search size={15} />
+            <input
+              aria-label={`Search ${title}`}
+              placeholder="Search tracks"
+              value={query}
+              onChange={(event) => onQueryChange(event.target.value)}
+            />
+            {query && (
+              <button
+                aria-label={`Clear search ${title}`}
+                onClick={() => onQueryChange("")}
+              >
+                ×
+              </button>
+            )}
+          </label>
+        )}
+        <IconMenu
+          label={`Sort ${title}`}
+          icon={<ArrowDownWideNarrow size={15} />}
           value={sort}
-          onChange={(event) => onSortChange(event.target.value)}
-        >
-          <option value="source">Source order</option>
-          <option value="title">Title</option>
-          <option value="artist">Artist</option>
-          <option value="bpm">BPM</option>
-        </select>
-        <select
-          aria-label={`Filter ${title}`}
+          onChange={onSortChange}
+          options={[
+            { value: "source", label: "Source order" },
+            { value: "title", label: "Title" },
+            { value: "artist", label: "Artist" },
+            { value: "bpm", label: "BPM" },
+          ]}
+        />
+        <IconMenu
+          label={`Filter ${title}`}
+          icon={<Filter size={15} />}
           value={metadataFilter}
-          onChange={(event) => onMetadataFilterChange(event.target.value)}
-        >
-          <option value="all">All tracks</option>
-          <option value="cues">With cues</option>
-          <option value="missing">Missing BPM / key</option>
-        </select>
+          onChange={onMetadataFilterChange}
+          active={metadataFilter !== "all"}
+          options={[
+            { value: "all", label: "All tracks" },
+            { value: "cues", label: "With cues" },
+            { value: "missing", label: "Missing BPM / key" },
+          ]}
+        />
+        {onViewChange && (
+          <IconMenu
+            label={`View ${title}`}
+            icon={<LayoutGrid size={15} />}
+            value={view}
+            onChange={onViewChange}
+            options={[
+              { value: "tiles", label: "Squares" },
+              { value: "rows", label: "Rows" },
+              { value: "double", label: "Double" },
+            ]}
+          />
+        )}
       </div>
       <div className="library-pane-selection">
         <span>
@@ -244,6 +312,7 @@ export function LibraryPane({
           </section>
         )}
       </div>
+      {tabs && <div className="library-pane-tabs">{tabs}</div>}
       {footer && <footer className="library-pane-footer">{footer}</footer>}
     </section>
   );

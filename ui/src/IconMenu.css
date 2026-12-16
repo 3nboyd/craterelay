@@ -1,0 +1,78 @@
+.icon-menu-trigger {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  padding: 4px;
+  color: #b7c9ac;
+  background: #243229;
+  border: 1px solid #40543c;
+  border-radius: 5px;
+}
+.icon-menu-trigger:hover,
+.icon-menu-trigger[aria-expanded="true"] {
+  background: #354730;
+  color: #e0eed4;
+}
+.icon-menu-trigger.is-active {
+  color: #cafa72;
+  border-color: #8aa563;
+}
+.icon-menu-trigger:focus-visible {
+  outline: 2px solid #cafa72;
+  outline-offset: 2px;
+}
+.icon-menu-popup {
+  position: fixed;
+  z-index: 1200;
+  min-width: 174px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 5px;
+  border: 1px solid #52664b;
+  border-radius: 8px;
+  background: #233128;
+  box-shadow: 0 12px 32px #0008;
+  animation: icon-menu-enter 100ms ease-out;
+}
+.icon-menu-popup > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  width: 100%;
+  min-height: 30px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  color: #d8e5cf;
+  font-size: 12px;
+  text-align: left;
+}
+.icon-menu-popup > button:hover,
+.icon-menu-popup > button:focus-visible {
+  background: #3a4c33;
+  outline: none;
+}
+.icon-menu-popup > button[aria-checked="true"] {
+  color: #cafa72;
+}
+.icon-menu-check {
+  display: inline-flex;
+  width: 14px;
+  flex-shrink: 0;
+}
+@keyframes icon-menu-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .icon-menu-popup {
+    animation: none;
+  }
+}

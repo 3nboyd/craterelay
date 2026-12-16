@@ -5,6 +5,7 @@ import math
 import os
 import sqlite3
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 from defusedxml import ElementTree as ET
@@ -114,21 +115,67 @@ class Catalog:
         version = self.db.execute('PRAGMA user_version').fetchone()[0]
         if version > SCHEMA_VERSION: raise ValueError('This catalog was created by a newer app.')
         self.db.executescript('CREATE TABLE IF NOT EXISTS tracks(id TEXT PRIMARY KEY, data TEXT NOT NULL); CREATE TABLE IF NOT EXISTS collections(id TEXT PRIMARY KEY, data TEXT NOT NULL); CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, data TEXT NOT NULL); PRAGMA user_version=1;')
+        self.db.execute('CREATE TABLE IF NOT EXISTS library_profiles(id TEXT PRIMARY KEY, name TEXT NOT NULL, format TEXT NOT NULL, imported_at TEXT NOT NULL, snapshot TEXT NOT NULL)')
         self.db.commit()
 
+    def _snapshot(self):
+        report=self.db.execute("SELECT data FROM settings WHERE key='import_report'").fetchone()
+        workspace=self.db.execute("SELECT data FROM settings WHERE key='workspace'").fetchone()
+        media=self.db.execute("SELECT data FROM settings WHERE key='media_paths'").fetchone()
+        return {'tracks':[json.loads(r[0]) for r in self.db.execute('SELECT data FROM tracks ORDER BY rowid')],
+                'collections':[json.loads(r[0]) for r in self.db.execute('SELECT data FROM collections ORDER BY rowid')],
+                'report':json.loads(report[0]) if report else None,'workspace':json.loads(workspace[0]) if workspace else None,
+                'media':json.loads(media[0]) if media else None}
+
+    def _archive_active(self):
+        snapshot=self._snapshot()
+        if not snapshot['tracks']:return
+        current=self.db.execute("SELECT data FROM settings WHERE key='active_library'").fetchone()
+        lid=json.loads(current[0]) if current else identifier('legacy:'+str(self.path))
+        report=snapshot['report'] or {}
+        self.db.execute('INSERT INTO library_profiles VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot',
+                        (lid,report.get('source','My library'),report.get('format','Imported'),datetime.now(timezone.utc).isoformat(),json.dumps(snapshot)))
+        self.db.execute("INSERT OR REPLACE INTO settings VALUES('active_library',?)",(json.dumps(lid),))
+
+    def switch_library(self, libraryId):
+        row=self.db.execute('SELECT snapshot FROM library_profiles WHERE id=?',(libraryId,)).fetchone()
+        if not row:raise ValueError('That saved database is not available.')
+        with self.db:
+            self._archive_active()
+            # Read after archiving: selecting the active profile must retain its newest set.
+            snapshot=json.loads(self.db.execute('SELECT snapshot FROM library_profiles WHERE id=?',(libraryId,)).fetchone()[0])
+            self.db.execute('DELETE FROM tracks');self.db.execute('DELETE FROM collections')
+            self.db.executemany('INSERT INTO tracks VALUES(?,?)',[(t['id'],json.dumps(t)) for t in snapshot['tracks']])
+            self.db.executemany('INSERT INTO collections VALUES(?,?)',[(c['id'],json.dumps(c)) for c in snapshot['collections']])
+            for key,name in [('workspace','workspace'),('import_report','report'),('media_paths','media')]:
+                self.db.execute('DELETE FROM settings WHERE key=?',(key,))
+                if snapshot.get(name) is not None:self.db.execute('INSERT INTO settings VALUES(?,?)',(key,json.dumps(snapshot[name])))
+            self.db.execute("INSERT OR REPLACE INTO settings VALUES('active_library',?)",(json.dumps(libraryId),))
+            if snapshot.get('workspace') is not None:self.validate_workspace(snapshot['workspace'])
+        return self.load()
+
     def load(self):
+        if self.db.execute('SELECT 1 FROM tracks LIMIT 1').fetchone() and not self.db.execute("SELECT 1 FROM settings WHERE key='active_library'").fetchone():
+            with self.db:self._archive_active()
+        profiles=[{'id':r[0],'name':r[1],'format':r[2],'importedAt':r[3]} for r in self.db.execute('SELECT id,name,format,imported_at FROM library_profiles ORDER BY imported_at DESC')]
+        active=self.db.execute("SELECT data FROM settings WHERE key='active_library'").fetchone()
         row = self.db.execute("SELECT data FROM settings WHERE key='workspace'").fetchone()
         report = self.db.execute("SELECT data FROM settings WHERE key='import_report'").fetchone()
-        return {'tracks':[{k:v for k,v in json.loads(r[0]).items() if k!='energy'} for r in self.db.execute('SELECT data FROM tracks ORDER BY rowid')], 'collections':[json.loads(r[0]) for r in self.db.execute('SELECT data FROM collections ORDER BY rowid')], 'workspace':migrate_workspace(json.loads(row[0])) if row else None, 'report':json.loads(report[0]) if report else None, 'preferences':self.get_preferences(), 'engine':{'implemented':True,'version':'constrained-local-search-v2'}}
+        return {'libraries':profiles,'activeLibraryId':json.loads(active[0]) if active else None,'tracks':[{k:v for k,v in json.loads(r[0]).items() if k!='energy'} for r in self.db.execute('SELECT data FROM tracks ORDER BY rowid')], 'collections':[json.loads(r[0]) for r in self.db.execute('SELECT data FROM collections ORDER BY rowid')], 'workspace':migrate_workspace(json.loads(row[0])) if row else None, 'report':json.loads(report[0]) if report else None, 'preferences':self.get_preferences(), 'engine':{'implemented':True,'version':'constrained-local-search-v2'}}
 
     def import_library(self, filePath, listsPath=None, pathMappings=None):
         file = Path(filePath).resolve()
         mappings = pathMappings or []
         if len(mappings)>20: raise ValueError('Too many path mappings.')
         is_csv = file.suffix.casefold() in ('.csv','.tsv')
-        root = None if is_csv else read_xml(file)
+        native = 'Serato' if file.name.casefold()=='database v2' else 'Engine DJ' if file.name.casefold()=='m.db' else 'Rekordbox USB' if file.suffix.casefold()=='.pdb' else None
+        if file.name.casefold()=='exportlibrary.db':raise ValueError('OneLibrary is encrypted. Choose the neighboring export.pdb or a Rekordbox XML export.')
+        root = None if is_csv or native else read_xml(file)
         notes = []
-        if is_csv:
+        if native:
+            from .native_import import parse_serato,parse_engine,parse_pdb
+            tracks,lists,notes={'Serato':parse_serato,'Engine DJ':parse_engine,'Rekordbox USB':parse_pdb}[native](file,mappings)
+        elif is_csv:
             from .csv_import import parse_csv
             tracks, lists, notes = parse_csv(file, mappings)
         elif root.tag == 'VirtualDJ_Database':
@@ -153,16 +200,22 @@ class Catalog:
                 if unresolved: notes.append(f'{unresolved} list references did not match database paths. Check the path mapping; no title-based matches were guessed.')
             else: notes.append('No companion lists folder selected. Database tracks and folder groups are available; VirtualDJ MyLists can be added by reimporting with the folder.')
         elif root.tag == 'DJ_PLAYLISTS': tracks,lists=parse_rekordbox(root,mappings)
-        else: raise ValueError('Choose a DJ browser CSV, VirtualDJ database.xml or Rekordbox XML export. Serato, Engine and Pioneer binary databases are not supported yet.')
+        else: raise ValueError('Choose a supported VirtualDJ, Serato, Engine DJ or Rekordbox library.')
+        tracks=list({t['id']:t for t in tracks}.values())
         if not tracks: raise ValueError('No tracks found. The existing library was kept.')
-        report={'source':file.name,'format':'CSV' if is_csv else root.tag,'tracks':len(tracks),'lists':len(lists),'cues':sum(sum(c['type']=='cue' for c in t['cues']) for t in tracks),'unknownBpm':sum(t['bpm'] is None for t in tracks),'unknownKey':sum(not t['key'] for t in tracks),'notes':notes,'pathMappings':mappings,'mediaChecked':False}
+        report={'source':file.name,'format':native or ('CSV' if is_csv else root.tag),'tracks':len(tracks),'lists':len(lists),'cues':sum(sum(c['type']=='cue' for c in t['cues']) for t in tracks),'unknownBpm':sum(t['bpm'] is None for t in tracks),'unknownKey':sum(not t['key'] for t in tracks),'notes':notes,'pathMappings':mappings,'mediaChecked':False}
         # Replace the application catalog atomically. Never write source files.
         with self.db:
+            self._archive_active()
             self.db.execute('DELETE FROM tracks'); self.db.execute('DELETE FROM collections')
             self.db.executemany('INSERT INTO tracks VALUES(?,?)',[(t['id'],json.dumps(t)) for t in tracks])
             self.db.executemany('INSERT INTO collections VALUES(?,?)',[(c['id'],json.dumps(c)) for c in lists])
             self.db.execute("INSERT OR REPLACE INTO settings VALUES('import_report',?)",(json.dumps(report),))
-            self.db.execute("DELETE FROM settings WHERE key='workspace'")
+            self.db.execute("DELETE FROM settings WHERE key IN ('workspace','media_paths')")
+            lid=identifier('library:'+str(file)+':'+report['format']+':'+datetime.now(timezone.utc).isoformat())
+            snapshot=self._snapshot()
+            self.db.execute('INSERT OR REPLACE INTO library_profiles VALUES(?,?,?,?,?)',(lid,file.name,report['format'],datetime.now(timezone.utc).isoformat(),json.dumps(snapshot)))
+            self.db.execute("INSERT OR REPLACE INTO settings VALUES('active_library',?)",(json.dumps(lid),))
         return self.load()
 
     def validate_workspace(self, workspace):
@@ -310,6 +363,24 @@ class Catalog:
                 if t['bpm']:attrs['bpm']=str(t['bpm'])
                 if t['key']:attrs['key']=t['key']
                 Writer.SubElement(root,'song',attrs)
+            return '<?xml version="1.0" encoding="UTF-8"?>\n'+Writer.tostring(root,encoding='unicode')+'\n'
+        if format=='rekordbox':
+            import xml.etree.ElementTree as Writer
+            from urllib.parse import quote
+            root=Writer.Element('DJ_PLAYLISTS',{'Version':'1.0.0'})
+            Writer.SubElement(root,'PRODUCT',{'Name':'Crate Relay','Version':'0.7.0','Company':'Crate Relay contributors'})
+            collection=Writer.SubElement(root,'COLLECTION',{'Entries':str(len(entries))})
+            playlists=Writer.SubElement(root,'PLAYLISTS');folder=Writer.SubElement(playlists,'NODE',{'Type':'0','Name':'ROOT','Count':'1'})
+            playlist=Writer.SubElement(folder,'NODE',{'Type':'1','Name':workspace['name'],'KeyType':'0','Entries':str(len(entries))})
+            for index,entry in enumerate(entries,1):
+                t=tracks[entry['trackId']];path=t['path'].replace('\\','/')
+                location='file://localhost'+('' if path.startswith('/') else '/')+quote(path,safe='/:')
+                attrs={'TrackID':str(index),'Name':t['title'],'Artist':t['artist'],'Album':t['album'],'Genre':t['genre'],'Location':location}
+                if t.get('bpm'):attrs['AverageBpm']=str(t['bpm'])
+                if t.get('key'):attrs['Tonality']=t['key']
+                if t.get('duration'):attrs['TotalTime']=str(int(t['duration']))
+                if entry.get('breakAfter'):attrs['Comments']='Act break: stop / echo out'
+                Writer.SubElement(collection,'TRACK',attrs);Writer.SubElement(playlist,'TRACK',{'Key':str(index)})
             return '<?xml version="1.0" encoding="UTF-8"?>\n'+Writer.tostring(root,encoding='unicode')+'\n'
         if format=='json':return json.dumps(workspace,indent=2)+'\n'
         raise ValueError('Unknown export format.')

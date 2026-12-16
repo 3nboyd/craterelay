@@ -34,7 +34,7 @@ let app;
     [
       "scripts/python.cjs",
       "-c",
-      'import sys; sys.path.insert(0,"backend"); from craterelay.catalog import Catalog; c=Catalog(sys.argv[1]); c.import_library(sys.argv[2]); c.db.close()',
+      'import sys,json; sys.path.insert(0,"backend"); from craterelay.catalog import Catalog; c=Catalog(sys.argv[1]); d=c.import_library(sys.argv[2]); ids=[t["id"] for t in d["tracks"]]; lists=[{"id":"release-dawn","name":"Dawn crate","group":"Fictional","trackIds":ids[:4],"kind":"playlist"},{"id":"release-late","name":"Late crate","group":"Fictional","trackIds":ids[4:],"kind":"playlist"}]; c.db.executemany("INSERT INTO collections VALUES(?,?)",[(x["id"],json.dumps(x)) for x in lists]); c.db.commit(); c.db.close()',
       path.join(base, "catalog.sqlite"),
       source,
     ],
@@ -68,12 +68,116 @@ let app;
     });
     const page = await app.firstWindow();
     page.on("pageerror", (e) => errors.push(e.message));
-    await expect(
-      page.getByText("Saved locally", { exact: true }),
-    ).toBeVisible();
+    await expect(page.getByText(/^Auto saved at /)).toBeVisible();
     return page;
   }
   let page = await launch();
+  const mainLibrary = () => page.locator(".library-pane").first();
+  const sideLibrary = () => page.locator(".library-pane").nth(1);
+  const savedIds = async () =>
+    (await page.evaluate(() => window.crate.load())).workspace.draft.map(
+      (entry) => entry.trackId,
+    );
+  async function sourceDrop(target, scope) {
+    const transfer = await page.evaluateHandle(() => {
+      const data = new DataTransfer();
+      return data;
+    });
+    const name = scope === "list:release-dawn" ? "Dawn crate" : "Late crate";
+    const sourceButton = page.locator(".source-item").filter({ hasText: name });
+    await expect(sourceButton).toHaveAttribute("draggable", "true");
+    await sourceButton.dispatchEvent("dragstart", { dataTransfer: transfer });
+    if (
+      (await transfer.evaluate((data) =>
+        data.getData("application/x-crate-source"),
+      )) !== scope
+    )
+      throw new Error("Sidebar list drag did not expose its source scope");
+    await target.dispatchEvent("dragover", { dataTransfer: transfer });
+    await target.dispatchEvent("drop", { dataTransfer: transfer });
+    await sourceButton.dispatchEvent("dragend", { dataTransfer: transfer });
+    await transfer.dispose();
+  }
+  async function iconChoice(pane, kind, choice) {
+    const title = await pane.getAttribute("aria-label");
+    await pane
+      .getByRole("button", { name: `${kind} ${title}`, exact: true })
+      .click();
+    await page
+      .getByRole("menuitemradio", { name: choice, exact: true })
+      .click();
+  }
+  // Whole-list drags route independently to each library or the set.
+  await expect(page.locator(".library-pane")).toHaveCount(2);
+  await expect(sideLibrary()).toHaveAttribute(
+    "aria-label",
+    "Side · Running order",
+  );
+  await expect(sideLibrary().getByRole("textbox")).toHaveCount(0);
+  await expect(page.locator(".library-pane select")).toHaveCount(0);
+  await sourceDrop(mainLibrary(), "list:release-dawn");
+  await expect(mainLibrary()).toHaveAttribute("aria-label", "Dawn crate");
+  await expect(mainLibrary().locator(".library-track")).toHaveCount(4);
+  await sourceDrop(sideLibrary(), "list:release-late");
+  await expect(sideLibrary()).toHaveAttribute(
+    "aria-label",
+    "Side · Late crate",
+  );
+  await expect(sideLibrary().locator(".library-track")).toHaveCount(4);
+  await expect(
+    page.getByRole("tab", { name: "Late crate", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("tab", { name: "Late crate", exact: true })
+    .click({ button: "right" });
+  await page
+    .getByRole("menu", { name: "Side list tab", exact: true })
+    .getByRole("menuitem", { name: "Remove from side list", exact: true })
+    .click();
+  await expect(
+    page.getByRole("tab", { name: "Late crate", exact: true }),
+  ).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Open a side list", exact: true })
+    .click();
+  await page
+    .getByRole("menu", { name: "Open a side list", exact: true })
+    .getByRole("menuitem", { name: "Late crate", exact: true })
+    .click();
+  await expect(
+    page.getByRole("tab", { name: "Late crate", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("tab", { name: "Running order", exact: true }).click();
+  await sourceDrop(page.locator(".graph-scroll"), "list:release-dawn");
+  await expect(page.locator(".graph-card")).toHaveCount(4);
+  await expect.poll(async () => (await savedIds()).length).toBe(4);
+  const dawnOrder = await savedIds();
+  await sourceDrop(page.locator(".graph-scroll"), "list:release-late");
+  const listConfirmation = page.getByRole("dialog").filter({
+    has: page.getByRole("heading", {
+      name: "Add full list to set?",
+      exact: true,
+    }),
+  });
+  await expect(listConfirmation).toBeVisible();
+  await listConfirmation
+    .getByRole("button", { name: "Cancel", exact: true })
+    .click();
+  await expect.poll(savedIds).toEqual(dawnOrder);
+  await sourceDrop(page.locator(".graph-scroll"), "list:release-late");
+  await listConfirmation
+    .getByRole("button", { name: "Add full list", exact: true })
+    .click();
+  await expect(page.locator(".graph-card")).toHaveCount(8);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.locator(".graph-card")).toHaveCount(4);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.locator(".graph-card")).toHaveCount(0);
+  await page
+    .locator(".sidebar")
+    .getByRole("button", { name: /^All tracks/ })
+    .click();
+  await expect(mainLibrary()).toHaveAttribute("aria-label", "All tracks");
   async function options(title) {
     await page
       .getByRole("button", { name: `More options for ${title}`, exact: true })
@@ -110,32 +214,77 @@ let app;
   await expect(page.locator(".graph-name strong").first()).toHaveText(
     titles[0],
   );
-  await expect(
-    page.getByRole("region", { name: "Set running order", exact: true }),
-  ).toBeVisible();
-  await expect(page.locator(".set-outline li")).toHaveCount(8);
-  const outlineIds = async () =>
-    page
-      .locator(".set-outline li")
+  await expect(sideLibrary()).toHaveAttribute(
+    "aria-label",
+    "Side · Running order",
+  );
+  await expect(sideLibrary().locator(".library-track")).toHaveCount(8);
+  const sideOrderIds = async () =>
+    sideLibrary()
+      .locator(".library-track")
       .evaluateAll((rows) => rows.map((row) => row.dataset.trackId));
-  const savedIds = async () =>
-    (await page.evaluate(() => window.crate.load())).workspace.draft.map(
-      (entry) => entry.trackId,
-    );
-  await expect.poll(outlineIds).toEqual(await savedIds());
-  const outlineBounds = await page.locator(".set-outline").boundingBox();
-  const mapBounds = await page.locator(".graph-workspace").boundingBox();
-  if (outlineBounds.x < mapBounds.x + mapBounds.width - 1)
-    throw new Error("Running order overlaps map");
-  await page.locator(".set-outline li").last().scrollIntoViewIfNeeded();
-  await expect(page.locator(".set-outline li").last()).toBeInViewport();
-  await page.locator(".set-outline-list").evaluate((list) => {
-    list.scrollTop = 0;
-  });
+  await expect.poll(sideOrderIds).toEqual(await savedIds());
+  await expect(page.locator(".set-outline")).toHaveCount(0);
+  if (
+    (await page
+      .locator(".graph-scroll")
+      .evaluate((el) => getComputedStyle(el).overflowY)) !== "hidden"
+  )
+    throw new Error("Set graph allows vertical scrolling");
 
   await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0].setSize(1800, 950),
   );
+  // Tutorial clicks must reach the actual browser, and demo must be reversible.
+  await page.getByRole("button", { name: "Tutorial", exact: true }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Quick tutorial" }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: path.join(base, "tutorial.png"),
+    animations: "disabled",
+  });
+  await page.locator(".source-item").first().click();
+  await expect(
+    page.getByRole("dialog", { name: "Quick tutorial" }),
+  ).toContainText("Pick your songs");
+  await mainLibrary().locator(".library-track").first().click();
+  await expect(
+    page.getByRole("dialog", { name: "Quick tutorial" }),
+  ).toContainText("Shape the set");
+  await expect(
+    mainLibrary().locator('.library-track[aria-selected="true"]'),
+  ).toHaveCount(1);
+  await page
+    .getByRole("button", { name: "Close tutorial", exact: true })
+    .click();
+  await page.getByRole("button", { name: /^All tracks 8$/ }).click();
+  await page
+    .getByRole("button", { name: "Select all All tracks (8)", exact: true })
+    .click();
+  await expect(page.getByText(/^Auto saved at /)).toBeVisible();
+  const beforeDemo = (await page.evaluate(() => window.crate.load())).workspace;
+  await page.getByRole("button", { name: "Tutorial", exact: true }).click();
+  await page.getByRole("button", { name: "Try demo", exact: true }).click();
+  await expect(page.locator(".demo-return")).toBeVisible();
+  if (
+    JSON.stringify(
+      (await page.evaluate(() => window.crate.load())).workspace,
+    ) !== JSON.stringify(beforeDemo)
+  )
+    throw new Error("Demo changed saved workspace");
+  await page
+    .getByRole("button", { name: "Return to my database", exact: true })
+    .click();
+  await expect(page.locator(".demo-return")).toHaveCount(0);
+  await expect(mainLibrary().locator(".library-track")).toHaveCount(8);
+  await expect
+    .poll(async () =>
+      JSON.stringify(
+        (await page.evaluate(() => window.crate.load())).workspace,
+      ),
+    )
+    .toEqual(JSON.stringify(beforeDemo));
   // Real native drag: local preview must not write the catalog; one drop is one undo.
   const initialOrder = (
     await page.evaluate(() => window.crate.load())
@@ -212,43 +361,31 @@ let app;
   await expect(page.locator('.graph-card[data-section="end"]')).toHaveCount(2);
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.locator('.graph-card[data-section="end"]')).toHaveCount(0);
-  const mainLibrary = () => page.locator(".library-pane").first();
-  await expect.poll(outlineIds).toEqual(await savedIds());
+  await expect.poll(sideOrderIds).toEqual(await savedIds());
   await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0].setSize(1500, 950),
   );
-  const viewSwitch = page.getByRole("group", {
-    name: "Library view",
-    exact: true,
-  });
   for (const [label, view] of [
     ["Squares", "tiles"],
     ["Rows", "rows"],
     ["Double", "double"],
   ]) {
-    await viewSwitch.getByRole("button", { name: label, exact: true }).click();
+    await iconChoice(mainLibrary(), "View", label);
     await expect(mainLibrary()).toHaveClass(new RegExp(`library-pane-${view}`));
-    await expect(
-      viewSwitch.getByRole("button", { name: label, exact: true }),
-    ).toHaveAttribute("aria-pressed", "true");
   }
-  await page
-    .getByRole("button", { name: "Open side list", exact: true })
-    .click();
-  await expect(page.locator(".library-pane")).toHaveCount(2);
-  await expect(mainLibrary()).toHaveClass(/library-pane-rows/);
-  await page.getByLabel("Side list", { exact: true }).selectOption("selected");
-  await expect(
-    page.locator(".library-pane").nth(1).locator(".library-track"),
-  ).toHaveCount(8);
-  await page.getByLabel("Side list", { exact: true }).selectOption("all");
+  await iconChoice(mainLibrary(), "Sort", "Title");
+  await expect(mainLibrary().locator(".track-info strong").first()).toHaveText(
+    "Afterglow",
+  );
+  await iconChoice(mainLibrary(), "Sort", "Source order");
+  await iconChoice(mainLibrary(), "Filter", "Missing BPM / key");
+  await expect(mainLibrary().locator(".library-track")).toHaveCount(0);
+  await iconChoice(mainLibrary(), "Filter", "All tracks");
   await page
     .getByRole("textbox", { name: "Search All tracks", exact: true })
     .fill(titles[0]);
   await expect(mainLibrary().locator(".library-track")).toHaveCount(1);
-  await expect(
-    page.locator(".library-pane").nth(1).locator(".library-track"),
-  ).toHaveCount(8);
+  await expect(sideLibrary().locator(".library-track")).toHaveCount(8);
   await page
     .getByRole("textbox", { name: "Search All tracks", exact: true })
     .fill("");
@@ -258,9 +395,6 @@ let app;
   await graphKey.click();
   await expect(graphKey).not.toHaveText(originalKey);
   const toggledKey = await graphKey.innerText();
-  await expect(
-    page.locator(".set-outline li").first().locator(".key-badge"),
-  ).toHaveText(toggledKey);
   await expect(
     mainLibrary().locator(".library-track").first().locator(".key-badge"),
   ).toHaveText(toggledKey);
@@ -291,10 +425,7 @@ let app;
     path: path.join(base, "side-libraries.png"),
     animations: "disabled",
   });
-  await page
-    .getByRole("button", { name: "Close side list", exact: true })
-    .click();
-  await viewSwitch.getByRole("button", { name: "Double", exact: true }).click();
+  await iconChoice(mainLibrary(), "View", "Double");
   const generateBox = await page
     .getByRole("button", { name: "Generate", exact: true })
     .boundingBox();
@@ -364,16 +495,16 @@ let app;
     animations: "disabled",
   });
   await page.getByRole("button", { name: "Back to set", exact: true }).click();
-  await expect(page.getByText("Saved locally", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Auto saved at /)).toBeVisible();
   await expect(page.locator(".set-summary")).toContainText("16:00");
   await expect(page.locator(".set-summary")).toContainText("32:00");
-  await page
+  await mainLibrary()
     .getByRole("button", { name: "Deselect shown", exact: true })
     .click();
-  await page
+  await mainLibrary()
     .getByRole("checkbox", { name: "Select Night Signal", exact: true })
     .check();
-  await page
+  await mainLibrary()
     .getByRole("checkbox", { name: "Select High Tide", exact: true })
     .check();
   await mainLibrary()
@@ -386,7 +517,7 @@ let app;
     .getByRole("menu", { name: "2 selected tracks", exact: true })
     .getByRole("menuitem", { name: "Put towards end", exact: true })
     .click();
-  await page
+  await mainLibrary()
     .getByRole("button", { name: "Deselect shown", exact: true })
     .click();
   const sectionTitle = await page
@@ -396,13 +527,16 @@ let app;
   await choose(sectionTitle, "End", "menuitemcheckbox");
   await expect(page.locator('.graph-card[data-section="end"]')).toHaveCount(3);
   await anchor(sectionTitle, "Choose position or time…");
-  await page.getByLabel("Anchor type", { exact: true }).selectOption("elapsed");
+  await page
+    .getByRole("group", { name: "Anchor type", exact: true })
+    .getByRole("button", { name: "Elapsed time", exact: true })
+    .click();
   await page.getByLabel("Anchor value", { exact: true }).fill("02:00");
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   await choose(titles[0], "Lock position", "menuitemcheckbox");
   await choose(titles[0], "Lock next pair", "menuitemcheckbox");
   await page.getByRole("button", { name: "Generate", exact: true }).click();
-  await expect(page.getByText("Saved locally", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Auto saved at /)).toBeVisible();
   await expect(page.locator('.graph-card[data-section="end"]')).toHaveCount(3);
   await expect(page.locator(".graph-name strong").nth(1)).toHaveText(
     sectionTitle,
@@ -428,7 +562,7 @@ let app;
   await page.getByRole("button", { name: "Close dialog", exact: true }).click();
   await page.getByRole("button", { name: "Generate", exact: true }).click();
   await expect(page.locator(".plan-details")).toBeVisible();
-  await expect(page.getByText("Saved locally", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Auto saved at /)).toBeVisible();
   const dismiss = page.getByRole("button", {
     name: "Dismiss message",
     exact: true,
@@ -462,7 +596,7 @@ let app;
   await expect(page.locator(".plan-details")).toContainText(
     "2 acts planned independently",
   );
-  await expect(page.getByText("Saved locally", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Auto saved at /)).toBeVisible();
   const afterActs = (await page.evaluate(() => window.crate.load())).workspace
     .draft;
   const sameIds = (a, b) =>
@@ -635,8 +769,10 @@ let app;
     .getByRole("dialog")
     .getByRole("button", { name: "Import library", exact: true })
     .click();
-  await expect(page.locator(".track-row")).toHaveCount(1);
-  await expect(page.locator(".track-info strong")).toHaveText("CSV Demo");
+  await expect(mainLibrary().locator(".track-row")).toHaveCount(1);
+  await expect(mainLibrary().locator(".track-info strong")).toHaveText(
+    "CSV Demo",
+  );
   await page.getByRole("button", { name: "Generate", exact: true }).click();
   await expect(page.locator(".graph-card")).toHaveCount(1);
   if ((await fs.readFile(csvPath, "utf8")) !== csvContent)
@@ -659,7 +795,7 @@ let app;
     .getByRole("dialog")
     .getByRole("button", { name: "Import library", exact: true })
     .click();
-  await expect(page.locator(".track-row")).toHaveCount(32);
+  await expect(mainLibrary().locator(".track-row")).toHaveCount(32);
   await page
     .getByRole("button", { name: "Select all All tracks (32)", exact: true })
     .click();
@@ -677,9 +813,11 @@ let app;
       const graph = document
         .querySelector(".graph-scroll")
         .getBoundingClientRect();
-      const rects = [...document.querySelectorAll(".track-row")].map((el) =>
-        el.getBoundingClientRect(),
-      );
+      const rects = [
+        ...document
+          .querySelector(".library-pane")
+          .querySelectorAll(".track-row"),
+      ].map((el) => el.getBoundingClientRect());
       const visible = rects.filter(
         (r) =>
           r.top >= scroller.top - 1 &&
@@ -690,6 +828,12 @@ let app;
         .filter((r) => r.left >= graph.left && r.right <= graph.right);
       return {
         visible,
+        tileColumns: getComputedStyle(
+          document.querySelector(".library-pane .library-pane-tracks"),
+        ).gridTemplateColumns.split(" ").length,
+        graphOverflowY: getComputedStyle(
+          document.querySelector(".graph-scroll"),
+        ).overflowY,
         setAboveLibrary: set.bottom <= library.top + 1,
         fullCards: cards.every(
           (r) => r.top >= graph.top - 1 && r.bottom <= graph.bottom + 1,
@@ -699,11 +843,21 @@ let app;
   await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0].setSize(1440, 900),
   );
+  await iconChoice(mainLibrary(), "View", "Squares");
+  await expect
+    .poll(async () => (await layout()).tileColumns)
+    .toBeGreaterThanOrEqual(4);
   await expect
     .poll(async () => (await layout()).visible)
     .toBeGreaterThanOrEqual(12);
-  if (!(await layout()).setAboveLibrary || !(await layout()).fullCards)
-    throw new Error("Wide stacked layout/card clipping");
+  if (
+    !(await layout()).setAboveLibrary ||
+    !(await layout()).fullCards ||
+    (await layout()).graphOverflowY !== "hidden"
+  )
+    throw new Error(
+      "Wide stacked layout/card clipping or vertical graph scrolling",
+    );
   const densityNotice = page.getByRole("button", {
     name: "Dismiss message",
     exact: true,
@@ -716,6 +870,7 @@ let app;
   await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0].setSize(1100, 720),
   );
+  await iconChoice(mainLibrary(), "View", "Double");
   await expect
     .poll(async () => (await layout()).visible)
     .toBeGreaterThanOrEqual(8);
@@ -731,6 +886,7 @@ let app;
         artifacts: base,
         checks: [
           "synthetic import",
+          "tutorial clicks operate real controls; demo returns to saved database",
           "all-pool planning",
           "unique tracks",
           "fixed opener",
@@ -757,10 +913,15 @@ let app;
           "native multi-song drag preview without hover save",
           "Escape cancels drag; drop commits once",
           "multi-selected set context actions",
-          "three library views and independent side list",
+          "three library views and independent side list without duplicate search",
           "global standard/Camelot toggle with stable key color",
           "Generate at bottom right",
-          "compact running order matches saved set",
+          "side running order matches saved set",
+          "whole-list drops into main/side libraries and empty/nonempty set",
+          "whole-list confirmation cancel preserves set; confirm adds tracks",
+          "bottom side tabs and recent-list menu",
+          "icon view/sort/filter menus",
+          "graph has no vertical scrollbar",
           "complete card bounds",
           "no renderer errors",
         ],

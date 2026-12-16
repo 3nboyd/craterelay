@@ -6,11 +6,35 @@ export function ImportDialog({
   onClose,
   onImported,
   hasLibrary,
+  beforeImport,
 }: {
   onClose: () => void;
   onImported: (v: Library) => void;
   hasLibrary: boolean;
+  beforeImport?: () => Promise<void>;
 }) {
+  const [candidates, setCandidates] = useState<
+    { name: string; path: string; format: string }[]
+  >([]);
+  async function scan() {
+    try {
+      const folder = await window.crate?.selectLibraryFolder();
+      if (!folder) return;
+      const found = await window.crate!.discoverLibraries(folder);
+      setCandidates(found);
+      if (!found.length)
+        setError(
+          "No supported databases found in that folder. You can still choose an XML or CSV export.",
+        );
+      else {
+        setError("");
+        setFile(found[0].path);
+        setLists("");
+      }
+    } catch (error) {
+      setError(String(error));
+    }
+  }
   const [file, setFile] = useState(""),
     [lists, setLists] = useState(""),
     [from, setFrom] = useState(""),
@@ -38,6 +62,7 @@ export function ImportDialog({
     setBusy(true);
     setError("");
     try {
+      await beforeImport?.();
       const result = await window.crate.importLibrary({
         filePath: file,
         listsPath: /\.xml$/i.test(file) ? lists || undefined : undefined,
@@ -60,9 +85,38 @@ export function ImportDialog({
     >
       <div className="modal-body">
         <p className="muted">
-          Choose a CSV or XML library export from your computer. Everything
-          stays local; the source is only read.
+          Choose a database file or scan a USB/library folder. Everything stays
+          local; the source is only read.
         </p>
+        <button
+          className="button full"
+          onClick={scan}
+          disabled={busy || !window.crate}
+        >
+          <FolderOpen size={16} />
+          Find databases on a USB or folder
+        </button>
+        {candidates.length > 0 && (
+          <div
+            className="database-candidates"
+            role="group"
+            aria-label="Databases found"
+          >
+            {candidates.map((candidate) => (
+              <button
+                key={candidate.path}
+                className={`button ${file === candidate.path ? "primary" : ""}`}
+                aria-pressed={file === candidate.path}
+                onClick={() => {
+                  setFile(candidate.path);
+                  setLists("");
+                }}
+              >
+                {candidate.name}
+              </button>
+            ))}
+          </div>
+        )}
         <button
           className="file-drop"
           onClick={() => pick("file")}
@@ -72,7 +126,10 @@ export function ImportDialog({
           <strong>
             {file ? file.split(/[\\/]/).pop() : "Choose library export"}
           </strong>
-          <span>VirtualDJ browser CSV · VirtualDJ XML · Rekordbox XML</span>
+          <span>
+            VirtualDJ · Serato database V2 · Engine DJ m.db · Rekordbox XML /
+            export.pdb
+          </span>
         </button>
         {file && <p className="filepath">{file}</p>}
         {/\.xml$/i.test(file) ? (
@@ -97,9 +154,9 @@ export function ImportDialog({
           </>
         ) : (
           <p className="hint">
-            For a simple VirtualDJ import, show Length, BPM, Key and File Path columns,
-            then use Browser Options → Export browser view → CSV. One populated
-            CSV is enough.
+            For a simple VirtualDJ import, show Length, BPM, Key and File Path
+            columns, then use Browser Options → Export browser view → CSV. One
+            populated CSV is enough.
           </p>
         )}
         <details>
@@ -127,8 +184,8 @@ export function ImportDialog({
         </details>
         {hasLibrary && (
           <p className="notice">
-            Import replaces this app’s active library and set. Save a project
-            copy first if you want to keep the current set.
+            Your current database and set stay saved so you can switch back.
+            Save a project copy first if you want to keep the current set.
           </p>
         )}
         {!window.crate && (
@@ -142,7 +199,7 @@ export function ImportDialog({
       </div>
       <footer>
         <span className="hint">
-          Serato / Engine binary readers are planned.
+          Source databases and audio tags are read-only.
         </span>
         <button
           className="button primary"

@@ -122,7 +122,10 @@ export type Preferences = {
   defaultExport: "txt" | "m3u8" | "vdjfolder" | "json";
 };
 export const defaultPreferences: Preferences = {
-  keyNotation: "standard", libraryView: "double", sideLibraryView: "rows", sideLibraryOpen: false,
+  keyNotation: "standard",
+  libraryView: "double",
+  sideLibraryView: "rows",
+  sideLibraryOpen: false,
   showArtwork: true,
   scoring: defaultScoring,
   playFraction: 0.75,
@@ -151,7 +154,15 @@ export type Report = {
   mediaChecked: boolean;
   pathMappings: { from: string; to: string }[];
 };
+export type DatabaseProfile = {
+  id: string;
+  name: string;
+  format: string;
+  importedAt: string;
+};
 export type Library = {
+  libraries?: DatabaseProfile[];
+  activeLibraryId?: string | null;
   tracks: Track[];
   collections: Collection[];
   workspace: Workspace | null;
@@ -174,6 +185,11 @@ export type Bridge = {
   save: (workspace: Workspace) => Promise<{ saved: boolean }>;
   selectDatabase: () => Promise<string | null>;
   selectLists: () => Promise<string | null>;
+  selectLibraryFolder: () => Promise<string | null>;
+  discoverLibraries: (
+    folder: string,
+  ) => Promise<{ name: string; path: string; format: string }[]>;
+  switchLibrary: (libraryId: string) => Promise<Library>;
   importLibrary: (options: {
     filePath: string;
     listsPath?: string;

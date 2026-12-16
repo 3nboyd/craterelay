@@ -14,6 +14,7 @@ import type { Anchor, Entry, Track } from "./types";
 import { duration } from "./types";
 import { Artwork } from "./Artwork";
 import { Modal } from "./Modal";
+import { SegmentedControl } from "./SegmentedControl";
 import { KeyBadge } from "./KeyBadge";
 import type { KeyNotation } from "./keys";
 import { canReorderEntries, reorderEntries, reorderError } from "./dragging";
@@ -229,7 +230,7 @@ export function SetGraph({
       index,
       act,
       x: nextX,
-      y: track?.bpm ? 10 + ((high - track.bpm) / (high - low || 1)) * 12 : 22,
+      y: track?.bpm ? 8 + ((high - track.bpm) / (high - low || 1)) * 6 : 14,
     };
     nextX += cardWidth + (entry.breakAfter ? 104 : 30);
     if (entry.breakAfter && index < displayEntries.length - 1) act++;
@@ -918,11 +919,15 @@ export function SetGraph({
           >
             <label>
               Anchor at
-              <select
-                aria-label="Anchor type"
+              <SegmentedControl<Anchor["kind"]>
+                label="Anchor type"
                 value={editor.kind}
-                onChange={(event) => {
-                  const kind = event.target.value as Anchor["kind"];
+                options={[
+                  { value: "position", label: "This slot" },
+                  { value: "elapsed", label: "Elapsed time" },
+                  { value: "progress", label: "Set progress (%)" },
+                ]}
+                onChange={(kind) => {
                   const index = entries.findIndex(
                     (entry) => entry.trackId === editor.id,
                   );
@@ -937,11 +942,7 @@ export function SetGraph({
                           : "50",
                   });
                 }}
-              >
-                <option value="position">This slot</option>
-                <option value="elapsed">Elapsed time</option>
-                <option value="progress">Set progress (%)</option>
-              </select>
+              />
             </label>
             <label>
               {editor.kind === "position"

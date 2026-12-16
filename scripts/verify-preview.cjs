@@ -43,7 +43,7 @@ let app;
   const page = await app.firstWindow();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await expect(page.getByText("Saved locally", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Auto saved at /)).toBeVisible();
   await page
     .getByRole("button", { name: "Preview Synthetic Preview", exact: true })
     .click();

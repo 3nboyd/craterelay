@@ -208,11 +208,38 @@ function register() {
     const result = await dialog.showOpenDialog(window, {
       title: "Import a DJ database",
       properties: ["openFile"],
-      filters: [{ name: "DJ library XML or CSV", extensions: ["xml", "csv"] }],
+      filters: [
+        {
+          name: "DJ databases and exports",
+          extensions: ["xml", "csv", "tsv", "db", "pdb", "*"],
+        },
+      ],
     });
     if (result.canceled) return null;
     chosenFiles.add(result.filePaths[0]);
     return result.filePaths[0];
+  });
+  handle("selectLibraryFolder", async () => {
+    const result = await dialog.showOpenDialog(window, {
+      title: "Choose a USB drive or library folder",
+      properties: ["openDirectory"],
+    });
+    if (result.canceled) return null;
+    chosenFolders.add(result.filePaths[0]);
+    return result.filePaths[0];
+  });
+  handle("discoverLibraries", async (folder) => {
+    if (!chosenFolders.has(folder))
+      throw new Error("Choose the folder using the picker.");
+    const candidates = await request("discoverLibraries", { folder });
+    for (const candidate of candidates) chosenFiles.add(candidate.path);
+    return candidates;
+  });
+  handle("switchLibrary", (libraryId) => {
+    if (typeof libraryId !== "string" || !/^[a-f0-9]{24}$/.test(libraryId))
+      throw new Error("Invalid database selection.");
+    artworkCache.clear();
+    return request("switchLibrary", { libraryId });
   });
   handle("selectLists", async () => {
     const result = await dialog.showOpenDialog(window, {
@@ -232,13 +259,14 @@ function register() {
     return request("import", options);
   });
   handle("export", async ({ workspace, format }) => {
-    if (!["txt", "m3u8", "vdjfolder", "json"].includes(format))
+    if (!["txt", "m3u8", "vdjfolder", "json", "rekordbox"].includes(format))
       throw new Error("Unsupported format.");
     const { content } = await request("export", { workspace, format });
+    const extension = format === "rekordbox" ? "xml" : format;
     const result = await dialog.showSaveDialog(window, {
       title: "Export a new playlist",
-      defaultPath: `${workspace.name.replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 80) || "My set"}.${format}`,
-      filters: [{ name: format.toUpperCase(), extensions: [format] }],
+      defaultPath: `${workspace.name.replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 80) || "My set"}.${extension}`,
+      filters: [{ name: format.toUpperCase(), extensions: [extension] }],
     });
     if (result.canceled) return { saved: false };
     return writeNew(result.filePath, content);

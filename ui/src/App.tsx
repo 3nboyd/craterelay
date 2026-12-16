@@ -20,11 +20,13 @@ import {
   Undo2,
   X,
   Pin,
+  MoreHorizontal,
+  Database,
 } from "lucide-react";
 import { usePreview } from "./usePreview";
 import { PreviewBar } from "./PreviewBar";
 import { SetGraph } from "./SetGraph";
-import { SetOutline } from "./SetOutline";
+import { Tutorial } from "./Tutorial";
 import type { SetBulkAction } from "./SetGraph";
 import { reorderEntries, reorderError } from "./dragging";
 import { LibraryPane } from "./LibraryPane";
@@ -50,6 +52,12 @@ const leaf = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() || p;
 export function App() {
   const [preferences, setPreferences] =
     useState<Preferences>(defaultPreferences);
+  const [databaseMenu, setDatabaseMenu] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
+  const [switchingDatabase, setSwitchingDatabase] = useState(false);
+  const [tutorial, setTutorial] = useState(false);
   const [view, setView] = useState<"workspace" | "settings">("workspace");
   const player = usePreview(preferences.previewStart);
   const [library, setLibrary] = useState<LibraryData>({
@@ -74,11 +82,65 @@ export function App() {
     [limit, setLimit] = useState(80),
     [sort, setSort] = useState("source"),
     [metadataFilter, setMetadataFilter] = useState("all");
-  const [sideScope, setSideScope] = useState("all"),
-    [sideQuery, setSideQuery] = useState(""),
+  const [sideScope, setSideScope] = useState("running"),
     [sideSort, setSideSort] = useState("source"),
     [sideFilter, setSideFilter] = useState("all"),
     [sideLimit, setSideLimit] = useState(80);
+  const [sideTabs, setSideTabs] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("crate.sideTabs") || "[]");
+      return [
+        "running",
+        ...(Array.isArray(saved)
+          ? saved.filter(
+              (v: unknown): v is string =>
+                typeof v === "string" && v !== "running",
+            )
+          : []),
+      ];
+    } catch {
+      return ["running"];
+    }
+  });
+  const [recentSources, setRecentSources] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(
+        localStorage.getItem("crate.recentSources") || "[]",
+      );
+      return Array.isArray(saved)
+        ? saved.filter((v: unknown): v is string => typeof v === "string")
+        : [];
+    } catch {
+      return [];
+    }
+  });
+  const [sideTabMenu, setSideTabMenu] = useState<{
+    kind: "open" | "remove";
+    source?: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [pendingList, setPendingList] = useState<{
+    name: string;
+    ids: string[];
+  } | null>(null);
+  useEffect(() => {
+    try {
+      localStorage.setItem("crate.sideTabs", JSON.stringify(sideTabs));
+    } catch {
+      /* Display state can stay in memory. */
+    }
+  }, [sideTabs]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        "crate.recentSources",
+        JSON.stringify(recentSources),
+      );
+    } catch {
+      /* Display state can stay in memory. */
+    }
+  }, [recentSources]);
   const [setSelection, setSetSelection] = useState<Set<string>>(new Set());
   const selectionAnchor = useRef<string | null>(null),
     setSelectionAnchor = useRef<string | null>(null);
@@ -90,6 +152,7 @@ export function App() {
   const [toast, setToast] = useState(""),
     [busy, setBusy] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const loadedRealLibrary = useRef(false);
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
   const preferenceQueue = useRef(Promise.resolve());
@@ -131,6 +194,7 @@ export function App() {
       .load()
       .then((data) => {
         if (!canceled) {
+          loadedRealLibrary.current = true;
           setLibrary(data);
           setPreferences({
             ...defaultPreferences,
@@ -145,7 +209,7 @@ export function App() {
             data.workspace ||
               emptyWorkspace({ ...defaultPreferences, ...data.preferences }),
           );
-          setSaveState("Saved locally");
+          setSaveState("Loaded");
           setReady(true);
         }
       })
@@ -161,7 +225,7 @@ export function App() {
     };
   }, []);
   useEffect(() => {
-    if (!ready || !window.crate || demo) return;
+    if (!ready || !window.crate || demo || !loadedRealLibrary.current) return;
     const serial = ++currentSave.current;
     setSaveState("Saving…");
     saveQueue.current = saveQueue.current
@@ -169,7 +233,10 @@ export function App() {
       .then(async () => {
         try {
           await window.crate!.save(workspace);
-          if (serial === currentSave.current) setSaveState("Saved locally");
+          if (serial === currentSave.current)
+            setSaveState(
+              `Auto saved at ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" })}`,
+            );
         } catch (e) {
           setSaveState("Could not save");
           notify(err(e));
@@ -398,7 +465,7 @@ export function App() {
     return true;
   }
   function add(ids: string[]) {
-    const newIds = ids.filter(
+    const newIds = [...new Set(ids)].filter(
       (id) => byId.has(id) && !draftIds.has(id) && !banned.has(id),
     );
     if (!newIds.length) {
@@ -521,6 +588,11 @@ export function App() {
   function drop(e: React.DragEvent, index?: number) {
     e.preventDefault();
     e.stopPropagation();
+    const source = e.dataTransfer.getData("application/x-crate-source");
+    if (source) {
+      requestSourceAdd(source);
+      return;
+    }
     let ids: string[] = [];
     try {
       const value = JSON.parse(
@@ -627,58 +699,107 @@ export function App() {
   const anchoredIds = new Set(
     workspace.draft.filter((e) => e.anchor).map((e) => e.trackId),
   );
-  const sideCollection = library.collections.find(
-    (c) => sideScope === `list:${c.id}`,
-  );
-  const sideTitle =
-    sideScope === "all"
-      ? "All tracks"
-      : sideScope === "selected"
-        ? "Selected pool"
-        : sideCollection?.name || leaf(sideScope.slice(7));
-  const sideTracks = useMemo(() => {
-    const rows = (
-      sideCollection
-        ? sideCollection.trackIds
-            .map((id) => byId.get(id))
-            .filter((t): t is Track => Boolean(t))
-        : tracks
-    ).filter(
-      (t) =>
-        (sideScope !== "selected" || selected.has(t.id)) &&
-        (!sideScope.startsWith("folder:") ||
-          t.folder === sideScope.slice(7) ||
-          t.folder.startsWith(sideScope.slice(7) + "/")) &&
-        (!sideQuery.trim() ||
-          `${t.title} ${t.artist} ${t.genre}`
-            .toLowerCase()
-            .includes(sideQuery.trim().toLowerCase())) &&
-        (sideFilter !== "cues" || t.cues.some((c) => c.type === "cue")) &&
-        (sideFilter !== "missing" || !t.bpm || !t.key),
+  function validSource(source: string) {
+    return (
+      ["running", "all", "selected"].includes(source) ||
+      library.collections.some((c) => source === `list:${c.id}`) ||
+      folders.some((f) => source === `folder:${f.path}`)
     );
-    return sideSort === "source"
-      ? rows
-      : [...rows].sort((a, b) =>
+  }
+  function sourceName(source: string) {
+    if (source === "running") return "Running order";
+    if (source === "all") return "All tracks";
+    if (source === "selected") return "Selected pool";
+    return (
+      library.collections.find((c) => source === `list:${c.id}`)?.name ||
+      leaf(source.slice(7))
+    );
+  }
+  function sourceTracks(source: string): Track[] {
+    if (source === "running")
+      return workspace.draft
+        .map((e) => {
+          const track = byId.get(e.trackId);
+          return track
+            ? { ...track, key: e.performanceKey || track.key }
+            : undefined;
+        })
+        .filter((t): t is Track => Boolean(t));
+    if (source === "selected") return tracks.filter((t) => selected.has(t.id));
+    if (source.startsWith("folder:"))
+      return tracks.filter(
+        (t) =>
+          t.folder === source.slice(7) ||
+          t.folder.startsWith(source.slice(7) + "/"),
+      );
+    const collection = library.collections.find(
+      (c) => source === `list:${c.id}`,
+    );
+    return collection
+      ? collection.trackIds
+          .map((id) => byId.get(id))
+          .filter((t): t is Track => Boolean(t))
+      : source === "all"
+        ? tracks
+        : [];
+  }
+  function rememberSource(source: string) {
+    if (source !== "running")
+      setRecentSources((current) =>
+        [source, ...current.filter((s) => s !== source)].slice(0, 12),
+      );
+  }
+  function openMainSource(source: string) {
+    if (!validSource(source) || source === "running") return;
+    setScope(source);
+    setQuery("");
+    setSort("source");
+    setMetadataFilter("all");
+    rememberSource(source);
+  }
+  function openSideSource(source: string) {
+    if (!validSource(source)) return;
+    setSideTabs((current) =>
+      current.includes(source) ? current : [...current, source],
+    );
+    setSideScope(source);
+    setSideSort("source");
+    setSideFilter("all");
+    rememberSource(source);
+  }
+  function startSourceDrag(event: React.DragEvent, source: string) {
+    event.dataTransfer.setData("application/x-crate-source", source);
+    event.dataTransfer.effectAllowed = "copy";
+  }
+  function requestSourceAdd(source: string) {
+    if (!validSource(source)) return;
+    const ids = sourceTracks(source).map((t) => t.id);
+    if (!ids.length) {
+      notify("That list has no tracks to add.");
+      return;
+    }
+    if (workspace.draft.length)
+      setPendingList({ name: sourceName(source), ids });
+    else add(ids);
+  }
+  const visibleSideScope = validSource(sideScope) ? sideScope : "running";
+  const sideTitle = sourceName(visibleSideScope);
+  const sideRows = sourceTracks(visibleSideScope).filter(
+    (t) =>
+      (sideFilter !== "cues" || t.cues.some((c) => c.type === "cue")) &&
+      (sideFilter !== "missing" || !t.bpm || !t.key),
+  );
+  const sideTracks =
+    sideSort === "source"
+      ? sideRows
+      : [...sideRows].sort((a, b) =>
           sideSort === "bpm"
             ? (a.bpm ?? Infinity) - (b.bpm ?? Infinity)
             : sideSort === "title"
               ? a.title.localeCompare(b.title)
               : a.artist.localeCompare(b.artist),
         );
-  }, [
-    sideCollection,
-    tracks,
-    byId,
-    sideScope,
-    selected,
-    sideQuery,
-    sideFilter,
-    sideSort,
-  ]);
-  useEffect(
-    () => setSideLimit(80),
-    [sideScope, sideQuery, sideFilter, sideSort],
-  );
+  useEffect(() => setSideLimit(80), [sideScope, sideFilter, sideSort]);
   function changeVisibleSelection(ids: string[], value: boolean) {
     const next = new Set(selected);
     for (const id of ids) {
@@ -687,77 +808,73 @@ export function App() {
     }
     patch({ selectedIds: [...next] });
   }
-  function openSide() {
-    displayPreference({
-      sideLibraryOpen: !preferences.sideLibraryOpen,
-      ...(!preferences.sideLibraryOpen
-        ? { libraryView: "rows" as const, sideLibraryView: "rows" as const }
-        : {}),
-    });
+  const availableSideTabs = [...new Set(["running", ...sideTabs])].filter(
+    validSource,
+  );
+  const suggestedSources = [
+    ...new Set([
+      ...recentSources,
+      ...library.collections.map((c) => `list:${c.id}`),
+    ]),
+  ]
+    .filter(validSource)
+    .slice(0, 10);
+  function sideTabActions(): SelectionAction[] {
+    if (sideTabMenu?.kind === "remove")
+      return [
+        {
+          label: "Remove from side list",
+          disabled: sideTabMenu.source === "running",
+          onSelect: () => {
+            const source = sideTabMenu.source;
+            setSideTabs((current) => current.filter((s) => s !== source));
+            if (sideScope === source) setSideScope("running");
+          },
+        },
+      ];
+    return ["running", ...suggestedSources.filter((s) => s !== "running")].map(
+      (source) => ({
+        label: sourceName(source),
+        onSelect: () => openSideSource(source),
+      }),
+    );
   }
-  function sourcePicker(
-    value: string,
-    onChange: (scope: string) => void,
-    label: string,
-  ) {
-    return (
-      <label className="source-picker">
-        {label}
-        <select
-          aria-label={label}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
+  const sideTabsBar = (
+    <div className="side-list-tabs" role="tablist" aria-label="Side lists">
+      {availableSideTabs.map((source) => (
+        <button
+          key={source}
+          role="tab"
+          aria-selected={visibleSideScope === source}
+          title={sourceName(source)}
+          onClick={() => openSideSource(source)}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            setSideTabMenu({
+              kind: "remove",
+              source,
+              x: event.clientX,
+              y: event.clientY,
+            });
+          }}
         >
-          <option value="all">All tracks</option>
-          <option value="selected">Selected pool</option>
-          <optgroup label="Lists">
-            {library.collections.map((c) => (
-              <option key={c.id} value={`list:${c.id}`}>
-                {c.name}
-              </option>
-            ))}
-          </optgroup>
-          <optgroup label="Folders">
-            {folders.map((f) => (
-              <option key={f.path} value={`folder:${f.path}`}>
-                {leaf(f.path)}
-              </option>
-            ))}
-          </optgroup>
-        </select>
-      </label>
-    );
-  }
-  function viewButtons(side = false) {
-    const value = side ? preferences.sideLibraryView : preferences.libraryView;
-    return (
-      <div
-        className="library-view-switch"
-        role="group"
-        aria-label={side ? "Side library view" : "Library view"}
+          <span className="side-tab-dot" />
+          {sourceName(source)}
+        </button>
+      ))}
+      <button
+        className="side-tab-open"
+        aria-label="Open a side list"
+        title="Open a recent list"
+        onClick={(event) => {
+          const r = event.currentTarget.getBoundingClientRect();
+          setSideTabMenu({ kind: "open", x: r.left, y: r.top });
+        }}
       >
-        {(
-          [
-            ["tiles", "Squares"],
-            ["rows", "Rows"],
-            ["double", "Double"],
-          ] as const
-        ).map(([v, label]) => (
-          <button
-            key={v}
-            aria-pressed={value === v}
-            onClick={() =>
-              displayPreference(
-                side ? { sideLibraryView: v } : { libraryView: v },
-              )
-            }
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-    );
-  }
+        <MoreHorizontal size={17} />
+      </button>
+    </div>
+  );
   function libraryActions(): SelectionAction[] {
     if (!libraryMenu) return [];
     const ids = libraryMenu.ids,
@@ -838,6 +955,8 @@ export function App() {
     player.stop();
     setDemo(true);
     setLibrary({
+      libraries: library.libraries,
+      activeLibraryId: library.activeLibraryId,
       tracks: demoTracks,
       collections: demoLists,
       workspace: null,
@@ -862,6 +981,44 @@ export function App() {
     setSaveState("Demo · not saved");
     notify("Fictional demo library. Your real catalog is unchanged.");
   }
+  function databaseFormat(format: string) {
+    return (
+      (
+        {
+          VirtualDJ_Database: "VirtualDJ",
+          DJ_PLAYLISTS: "Rekordbox",
+          CSV: "CSV library",
+        } as Record<string, string>
+      )[format] || format
+    );
+  }
+  async function switchDatabase(libraryId: string) {
+    if (!window.crate || switchingDatabase) return;
+    setSwitchingDatabase(true);
+    try {
+      await saveQueue.current;
+      const data = await window.crate.switchLibrary(libraryId);
+      player.stop();
+      clearArtworkCache();
+      loadedRealLibrary.current = true;
+      setLibrary(data);
+      setWorkspace(data.workspace || emptyWorkspace(preferences));
+      setDemo(false);
+      setHistory([]);
+      setScope("all");
+      setQuery("");
+      setSort("source");
+      setMetadataFilter("all");
+      setSideScope("running");
+      setInspect(null);
+      setLibraryMenu(null);
+      notify("Database switched. Your other database and set are saved.");
+    } catch (error) {
+      notify(err(error));
+    } finally {
+      setSwitchingDatabase(false);
+    }
+  }
   async function leaveDemo() {
     if (!window.crate) {
       setDemo(false);
@@ -870,7 +1027,9 @@ export function App() {
       return;
     }
     try {
+      await saveQueue.current;
       const data = await window.crate.load();
+      loadedRealLibrary.current = true;
       setLibrary(data);
       setWorkspace(
         data.workspace ||
@@ -879,6 +1038,11 @@ export function App() {
       setDemo(false);
       setHistory([]);
       setScope("all");
+      setQuery("");
+      setMetadataFilter("all");
+      setSort("source");
+      setSideScope("running");
+      notify("Your database is back.");
     } catch (e) {
       notify(err(e));
     }
@@ -985,7 +1149,7 @@ export function App() {
         )
       : [];
   return (
-    <div className="app-shell">
+    <div className="app-shell" inert={switchingDatabase || undefined}>
       <aside className="sidebar">
         <div className="traffic-space" />
         <div className="brand">
@@ -994,17 +1158,40 @@ export function App() {
           </span>
           crate relay<span className="beta">EARLY</span>
         </div>
+        <button
+          className="database-switch"
+          aria-label="Switch database"
+          disabled={switchingDatabase}
+          onClick={(event) => {
+            const r = event.currentTarget.getBoundingClientRect();
+            setDatabaseMenu({ x: r.left, y: r.bottom });
+          }}
+        >
+          <Database size={15} />
+          <span>
+            {demo
+              ? "Fictional demo"
+              : library.report?.format
+                ? databaseFormat(library.report.format)
+                : "Choose database"}
+          </span>
+          <ChevronRight size={13} />
+        </button>
         <div className="side-section-label">WORKSPACE</div>
         <button
           className={`nav-item ${scope === "all" ? "active" : ""}`}
-          onClick={() => setScope("all")}
+          onClick={() => openMainSource("all")}
+          draggable
+          onDragStart={(e) => startSourceDrag(e, "all")}
         >
           <Library size={17} />
           All tracks<span>{tracks.length.toLocaleString()}</span>
         </button>
         <button
           className={`nav-item ${scope === "selected" ? "active" : ""}`}
-          onClick={() => setScope("selected")}
+          onClick={() => openMainSource("selected")}
+          draggable
+          onDragStart={(e) => startSourceDrag(e, "selected")}
         >
           <Check size={17} />
           Selected pool<span>{selected.size}</span>
@@ -1042,7 +1229,9 @@ export function App() {
               key={c.id}
               className={`source-item ${scope === `list:${c.id}` ? "active" : ""}`}
               title={`${c.group} / ${c.name}`}
-              onClick={() => setScope(`list:${c.id}`)}
+              onClick={() => openMainSource(`list:${c.id}`)}
+              draggable
+              onDragStart={(e) => startSourceDrag(e, `list:${c.id}`)}
             >
               <ListMusic size={15} />
               <span>{c.name}</span>
@@ -1058,7 +1247,9 @@ export function App() {
                 <button
                   key={f.path}
                   className={`source-item ${scope === `folder:${f.path}` ? "active" : ""}`}
-                  onClick={() => setScope(`folder:${f.path}`)}
+                  onClick={() => openMainSource(`folder:${f.path}`)}
+                  draggable
+                  onDragStart={(e) => startSourceDrag(e, `folder:${f.path}`)}
                   title={f.path}
                 >
                   <Folder size={14} />
@@ -1089,9 +1280,15 @@ export function App() {
             </div>
             <ChevronRight size={14} />
           </button>
-          <button className="nav-item" onClick={() => setModal("help")}>
+          <button
+            className="nav-item"
+            onClick={() => {
+              setView("workspace");
+              setTutorial(true);
+            }}
+          >
             <HelpCircle size={16} />
-            Workspace guide
+            Tutorial
             <ArrowUpRight size={13} />
           </button>
         </div>
@@ -1104,8 +1301,8 @@ export function App() {
             Set builder
           </span>
           <div>
-            <span className="save-state">
-              <span className="online-dot" />
+            <span className="save-state" aria-live="polite">
+              <Clock3 size={13} />
               {saveState}
             </span>
             <button
@@ -1120,6 +1317,12 @@ export function App() {
             </button>
           </div>
         </div>
+        {demo && (
+          <div className="demo-return">
+            <span>Fictional demo — your database is safe.</span>
+            <button onClick={leaveDemo}>Return to my database</button>
+          </div>
+        )}
         {view === "settings" ? (
           <SettingsPage
             preferences={{ ...preferences, scoring, playFraction }}
@@ -1220,41 +1423,31 @@ export function App() {
                     <Pin size={12} />
                   </span>
                 </div>
-                <div className="set-viewers">
-                  <SetGraph
-                    entries={workspace.draft}
-                    selectedSetIds={setSelection}
-                    onSelectSet={selectSet}
-                    onReorder={reorderSet}
-                    onBulkAction={bulkSet}
-                    playFraction={playFraction}
-                    keyNotation={preferences.keyNotation}
-                    onToggleKeyNotation={toggleKeys}
-                    byId={byId}
-                    elapsed={elapsed}
-                    showArtwork={preferences.showArtwork}
-                    playingId={player.playing ? player.track?.id || null : null}
-                    onPreview={player.toggle}
-                    onInspect={setInspect}
-                    onChangeEntry={setEntry}
-                    onMove={move}
-                    onRemove={(id) =>
-                      editDraft(workspace.draft.filter((e) => e.trackId !== id))
-                    }
-                    onDrop={drop}
-                    must={must}
-                    onMust={(id) => toggleRule(id, "mustPlay")}
-                    notify={notify}
-                  />
-                  <SetOutline
-                    entries={workspace.draft}
-                    byId={byId}
-                    showArtwork={preferences.showArtwork}
-                    keyNotation={preferences.keyNotation}
-                    onToggleKeyNotation={toggleKeys}
-                    onInspect={setInspect}
-                  />
-                </div>
+                <SetGraph
+                  entries={workspace.draft}
+                  selectedSetIds={setSelection}
+                  onSelectSet={selectSet}
+                  onReorder={reorderSet}
+                  onBulkAction={bulkSet}
+                  playFraction={playFraction}
+                  keyNotation={preferences.keyNotation}
+                  onToggleKeyNotation={toggleKeys}
+                  byId={byId}
+                  elapsed={elapsed}
+                  showArtwork={preferences.showArtwork}
+                  playingId={player.playing ? player.track?.id || null : null}
+                  onPreview={player.toggle}
+                  onInspect={setInspect}
+                  onChangeEntry={setEntry}
+                  onMove={move}
+                  onRemove={(id) =>
+                    editDraft(workspace.draft.filter((e) => e.trackId !== id))
+                  }
+                  onDrop={drop}
+                  must={must}
+                  onMust={(id) => toggleRule(id, "mustPlay")}
+                  notify={notify}
+                />
                 <div className="set-health">
                   <span>
                     {missingMust
@@ -1354,9 +1547,7 @@ export function App() {
                   </button>
                 </footer>
               </section>
-              <div
-                className={`library-panes ${preferences.sideLibraryOpen ? "has-side-library" : ""}`}
-              >
+              <div className="library-panes has-side-library">
                 <LibraryPane
                   title={scopeTitle}
                   tracks={filtered.slice(0, limit)}
@@ -1382,25 +1573,8 @@ export function App() {
                   onSortChange={setSort}
                   metadataFilter={metadataFilter}
                   onMetadataFilterChange={setMetadataFilter}
-                  sourcePicker={
-                    preferences.sideLibraryOpen
-                      ? sourcePicker(scope, setScope, "Main list")
-                      : undefined
-                  }
-                  toolbar={
-                    <>
-                      {viewButtons()}
-                      <button
-                        className="button side-list-toggle"
-                        aria-pressed={preferences.sideLibraryOpen}
-                        onClick={openSide}
-                      >
-                        {preferences.sideLibraryOpen
-                          ? "Close side list"
-                          : "Open side list"}
-                      </button>
-                    </>
-                  }
+                  onSourceDrop={openMainSource}
+                  onViewChange={(v) => displayPreference({ libraryView: v })}
                   onSelectAll={() => setVisibleSelection(true)}
                   onClearSelection={() => setVisibleSelection(false)}
                   onLoadMore={() => setLimit((v) => v + 100)}
@@ -1455,55 +1629,52 @@ export function App() {
                     </>
                   }
                 />
-                {preferences.sideLibraryOpen && (
-                  <LibraryPane
-                    title={`Side · ${sideTitle}`}
-                    tracks={sideTracks.slice(0, sideLimit)}
-                    totalCount={sideTracks.length}
-                    view={preferences.sideLibraryView}
-                    selectedIds={selected}
-                    draftIds={draftIds}
-                    mustIds={must}
-                    bannedIds={banned}
-                    anchoredIds={anchoredIds}
-                    playingId={player.playing ? player.track?.id : null}
-                    keyNotation={preferences.keyNotation}
-                    onToggleKeyNotation={toggleKeys}
-                    onSelect={selectLibrary}
-                    onContextMenu={openLibraryMenu}
-                    onPreview={(t) => player.toggle(t)}
-                    onInspect={setInspect}
-                    onAdd={(id) => add([id])}
-                    onPin={pinTrack}
-                    query={sideQuery}
-                    onQueryChange={setSideQuery}
-                    sort={sideSort}
-                    onSortChange={setSideSort}
-                    metadataFilter={sideFilter}
-                    onMetadataFilterChange={setSideFilter}
-                    sourcePicker={sourcePicker(
-                      sideScope,
-                      setSideScope,
-                      "Side list",
-                    )}
-                    toolbar={viewButtons(true)}
-                    showArtwork={preferences.showArtwork}
-                    onSelectAll={() =>
-                      changeVisibleSelection(
-                        sideTracks.map((t) => t.id),
-                        true,
-                      )
-                    }
-                    onClearSelection={() =>
-                      changeVisibleSelection(
-                        sideTracks.map((t) => t.id),
-                        false,
-                      )
-                    }
-                    onLoadMore={() => setSideLimit((v) => v + 100)}
-                    footer={<span>Right-click selected songs for actions</span>}
-                  />
-                )}
+                <LibraryPane
+                  title={`Side · ${sideTitle}`}
+                  tracks={sideTracks.slice(0, sideLimit)}
+                  totalCount={sideTracks.length}
+                  view={preferences.sideLibraryView}
+                  selectedIds={selected}
+                  draftIds={draftIds}
+                  mustIds={must}
+                  bannedIds={banned}
+                  anchoredIds={anchoredIds}
+                  playingId={player.playing ? player.track?.id : null}
+                  keyNotation={preferences.keyNotation}
+                  onToggleKeyNotation={toggleKeys}
+                  onSelect={selectLibrary}
+                  onContextMenu={openLibraryMenu}
+                  onPreview={(t) => player.toggle(t)}
+                  onInspect={setInspect}
+                  onAdd={(id) => add([id])}
+                  onPin={pinTrack}
+                  query=""
+                  onQueryChange={() => {}}
+                  hideSearch
+                  sort={sideSort}
+                  onSortChange={setSideSort}
+                  metadataFilter={sideFilter}
+                  onMetadataFilterChange={setSideFilter}
+                  onSourceDrop={openSideSource}
+                  onViewChange={(v) =>
+                    displayPreference({ sideLibraryView: v })
+                  }
+                  tabs={sideTabsBar}
+                  showArtwork={preferences.showArtwork}
+                  onSelectAll={() =>
+                    changeVisibleSelection(
+                      sideTracks.map((t) => t.id),
+                      true,
+                    )
+                  }
+                  onClearSelection={() =>
+                    changeVisibleSelection(
+                      sideTracks.map((t) => t.id),
+                      false,
+                    )
+                  }
+                  onLoadMore={() => setSideLimit((v) => v + 100)}
+                />
               </div>
             </div>
           </>
@@ -1519,6 +1690,69 @@ export function App() {
           />
         )}
 
+        {databaseMenu && (
+          <SelectionMenu
+            title="Databases"
+            x={databaseMenu.x}
+            y={databaseMenu.y}
+            onClose={() => setDatabaseMenu(null)}
+            actions={[
+              ...(library.libraries || []).map((profile) => ({
+                label: `${databaseFormat(profile.format)} · ${profile.name}${(library.libraries || []).filter((p) => p.name === profile.name && p.format === profile.format).length > 1 ? " · " + new Date(profile.importedAt).toLocaleTimeString() : ""}`,
+                onSelect: () => switchDatabase(profile.id),
+                disabled: !demo && profile.id === library.activeLibraryId,
+              })),
+              {
+                label: "Import another database",
+                onSelect: () => setModal("import"),
+              },
+              ...(demo
+                ? [
+                    {
+                      label: "Return to my database",
+                      onSelect: () => leaveDemo(),
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        )}
+        {sideTabMenu && (
+          <SelectionMenu
+            title={
+              sideTabMenu.kind === "open" ? "Open a side list" : "Side list tab"
+            }
+            x={sideTabMenu.x}
+            y={sideTabMenu.y}
+            actions={sideTabActions()}
+            onClose={() => setSideTabMenu(null)}
+          />
+        )}
+        {pendingList && (
+          <Modal
+            title="Add full list to set?"
+            onClose={() => setPendingList(null)}
+          >
+            <p>
+              Add the full “{pendingList.name}” list to the existing set? Tracks
+              already in the set or excluded will be skipped.
+            </p>
+            <div className="modal-actions">
+              <button className="button" onClick={() => setPendingList(null)}>
+                Cancel
+              </button>
+              <button
+                className="button primary"
+                onClick={() => {
+                  add(pendingList.ids);
+                  setPendingList(null);
+                }}
+              >
+                Add full list
+              </button>
+            </div>
+          </Modal>
+        )}
         <div className="app-footer">
           <span>
             <ShieldCheck size={12} />
@@ -1527,9 +1761,9 @@ export function App() {
           <span>
             {demo
               ? "DEMO DATA · NO AUDIO"
-              : `${library.report?.format === "VirtualDJ_Database" ? "VIRTUALDJ" : library.report?.format === "DJ_PLAYLISTS" ? "REKORDBOX" : library.report ? "CSV LIBRARY" : "NO LIBRARY"} · SOURCES READ ONLY`}
+              : `${library.report?.format === "VirtualDJ_Database" ? "VIRTUALDJ" : library.report?.format === "DJ_PLAYLISTS" ? "REKORDBOX" : library.report?.format?.toUpperCase() || "NO LIBRARY"} · SOURCES READ ONLY`}
           </span>
-          <span>CRATE RELAY / 0.4.0</span>
+          <span>CRATE RELAY / 0.7.0</span>
         </div>
       </main>
       {toast && (
@@ -1549,7 +1783,9 @@ export function App() {
         <ImportDialog
           onClose={() => setModal(null)}
           hasLibrary={tracks.length > 0}
+          beforeImport={() => saveQueue.current}
           onImported={(data) => {
+            loadedRealLibrary.current = true;
             player.stop();
             clearArtworkCache();
             setLibrary(data);
@@ -1598,6 +1834,11 @@ export function App() {
                 "m3u8",
                 "Universal playlist",
                 "A path-based playlist for compatible DJ software.",
+              ],
+              [
+                "rekordbox",
+                "Rekordbox / CDJ handoff",
+                "A new Rekordbox XML playlist. Import it into Rekordbox, then use Rekordbox to export to your player USB.",
               ],
               [
                 "vdjfolder",
@@ -1706,75 +1947,14 @@ export function App() {
           </footer>
         </Modal>
       )}
-      {modal === "help" && (
-        <Modal
-          title="From crate to running order."
-          onClose={() => setModal(null)}
-        >
-          <div className="modal-body">
-            <ol className="guide">
-              <li>
-                <strong>Bring in the whole collection.</strong>
-                <p>
-                  Import a VirtualDJ browser CSV, VirtualDJ database.xml with
-                  optional MyLists, or a Rekordbox XML export. Include BPM, key
-                  duration and file paths in CSV exports.
-                </p>
-              </li>
-              <li>
-                <strong>Choose the pool.</strong>
-                <p>
-                  Browse lists or folders. Search, select all in the current
-                  view, or check individual tracks.
-                </p>
-              </li>
-              <li>
-                <strong>Build your set.</strong>
-                <p>
-                  Add tracks, drag to reorder, or use Alt + left/right arrow
-                  keys. Use a song’s ⋯ menu for anchors, section preferences,
-                  locks and act breaks. First song and Last song are exact
-                  anchors; Start, Middle and End are flexible. Add an act break
-                  for a deliberate stop or echo out; the next act is planned
-                  separately. This is a performance cue, not an audio effect.
-                </p>
-              </li>
-              <li>
-                <strong>Make the brief yours.</strong>
-                <p>
-                  Generate arranges all selected tracks around your anchors and
-                  locks. Settings lets you balance tempo and harmony and choose
-                  how much of each song you normally play. Optional artist
-                  spacing, content and controller rules are under Advanced
-                  planning options. Undo restores the previous set.
-                </p>
-              </li>
-              <li>
-                <strong>Take it back to your DJ software.</strong>
-                <p>
-                  Export a new M3U8 or VirtualDJ list. Save a project copy to
-                  keep your brief and anchors. Project files reopen against the
-                  same imported library.
-                </p>
-              </li>
-            </ol>
-            <button
-              className="button full"
-              onClick={() => {
-                setModal(null);
-                loadDemo();
-              }}
-            >
-              Explore fictional demo
-            </button>
-          </div>
-          <footer>
-            <span className="hint">Local catalog · automatic saving</span>
-            <button className="button primary" onClick={() => setModal(null)}>
-              Got it
-            </button>
-          </footer>
-        </Modal>
+      {tutorial && (
+        <Tutorial
+          onClose={() => setTutorial(false)}
+          onDemo={() => {
+            loadDemo();
+            setTutorial(false);
+          }}
+        />
       )}
     </div>
   );

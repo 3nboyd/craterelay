@@ -28,33 +28,12 @@
   align-items: center;
   gap: 5px;
 }
-.library-pane-source {
-  padding: 0 12px 7px;
-}
-.library-pane-source select {
-  width: 100%;
-}
 .library-pane-tools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding: 0 12px 7px;
-}
-.library-pane-tools select,
-.library-pane-source select {
-  min-width: 0;
-  max-width: 100%;
-  background: #18231f;
-  color: #c2cdbd;
-  border: 1px solid #42523f;
-  border-radius: 5px;
-  padding: 6px;
-  font: inherit;
-  font-size: 11px;
-}
-.library-pane-tools select {
-  flex: 0 1 auto;
 }
 .library-pane-search {
   display: flex;
@@ -118,9 +97,13 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .library-view-tiles {
-  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
-  gap: 9px;
-  padding: 4px;
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(min(112px, calc((100% - 18px) / 4)), 1fr)
+  );
+  min-width: 336px;
+  gap: 6px;
+  padding: 3px;
 }
 .library-pane .library-track {
   min-width: 0;
@@ -224,14 +207,15 @@
 }
 .library-pane .library-track-tiles {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) 42px;
+  grid-template-columns: 16px minmax(0, 1fr) 36px;
   grid-template-areas: "select info info" "preview bpm key" "pin add add";
-  grid-template-rows: minmax(0, 1fr) 27px 22px;
+  grid-template-rows: minmax(0, 1fr) 24px 18px;
   position: relative;
-  aspect-ratio: 1;
-  min-height: 145px;
-  padding: 8px;
-  gap: 5px;
+  aspect-ratio: auto;
+  height: 112px;
+  min-height: 112px;
+  padding: 6px;
+  gap: 4px;
   isolation: isolate;
   overflow: hidden;
 }
@@ -316,4 +300,35 @@
   .library-view-double {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.library-pane-tools.without-search {
+  justify-content: flex-end;
+}
+.library-pane.source-drop-active {
+  outline: 2px solid #cafa72;
+  outline-offset: -3px;
+}
+.library-pane-tabs {
+  flex-shrink: 0;
+  min-width: 0;
+  border-top: 1px solid #394b3c;
+  padding: 4px 7px;
+}
+.library-pane .library-track-tiles .track-info strong {
+  font-size: 11px;
+  line-height: 14px;
+}
+.library-pane .library-track-tiles .track-info small {
+  font-size: 9px;
+  line-height: 12px;
+}
+.library-pane .library-track-tiles .key-badge {
+  min-width: 0;
+  width: 36px;
+  font-size: 10px;
+  padding: 1px 3px;
+}
+.library-pane .library-track-tiles .icon {
+  height: 20px;
 }

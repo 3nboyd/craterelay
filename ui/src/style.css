@@ -3939,3 +3939,88 @@ input[type="checkbox"]:checked:after {
     grid-template-columns: minmax(0, 1fr) 250px;
   }
 }
+
+/* Database browser: one source tree, a main list, and a tabbed side list. */
+.graph-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-y: none;
+}
+.set-graph {
+  height: 180px;
+  min-height: 180px;
+}
+.library-panes.has-side-library {
+  grid-template-columns: minmax(0, 1fr) 320px;
+}
+.side-list-tabs {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 34px;
+  padding: 4px 5px;
+  border-top: 1px solid #40503e;
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+.side-list-tabs [role="tab"] {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 145px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  padding: 5px 7px;
+  font-size: 10px;
+  color: #a7b79f;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.side-list-tabs [role="tab"][aria-selected="true"] {
+  background: #3c4e32;
+  color: #d4e7b9;
+}
+.side-tab-dot {
+  width: 5px;
+  height: 5px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: currentColor;
+}
+.side-tab-open {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 25px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  margin-left: auto;
+}
+.side-tab-open:hover {
+  background: #3c4e32;
+}
+.save-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.source-item[draggable="true"] {
+  cursor: grab;
+}
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 22px;
+}
+@media (max-width: 1200px) {
+  .library-panes.has-side-library {
+    grid-template-columns: minmax(0, 1fr) 280px;
+  }
+}
+.database-switch { display:flex; align-items:center; gap:7px; margin:8px 12px 12px; padding:9px 10px; color:#c9d9bb; border:1px solid #42513a; border-radius:6px; font-size:11px; min-width:0; }
+.database-switch > span { overflow:hidden; text-overflow:ellipsis; flex:1; text-align:left; }
+.database-switch:hover { background:#2e3c27; }
+.database-candidates { display:flex; gap:6px; flex-wrap:wrap; margin:12px 0; }
