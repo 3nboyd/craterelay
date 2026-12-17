@@ -13,6 +13,9 @@ def run():
         try:
             request=json.loads(line); method=request['method']; args=request.get('args',{})
             if method=='load':result=catalog.load()
+            elif method=='context':
+                active=catalog.db.execute("SELECT data FROM settings WHERE key='active_library'").fetchone()
+                result={'activeLibraryId':json.loads(active[0]) if active else None}
             elif method=='import':result=catalog.import_library(**args)
             elif method=='switchLibrary':result=catalog.switch_library(args['libraryId'])
             elif method=='discoverLibraries':

@@ -5,27 +5,27 @@ const steps = [
   {
     target: ".sources",
     title: "Choose a list",
-    text: "Click a list on the left to open it in the main browser.",
+    text: "Open a list on the left.",
   },
   {
     target: ".library-panes > .library-pane:first-child",
     title: "Pick your songs",
-    text: "Select songs here. Drag them into the set, or right-click for options.",
+    text: "Select songs. Drag them into the set.",
   },
   {
     target: ".set-panel",
     title: "Shape the set",
-    text: "Drag songs to reorder. Use ⋯ for anchors, locks and act breaks.",
+    text: "Drag to reorder. Use ⋯ for anchors, locks and act breaks.",
   },
   {
-    target: ".library-panes > .library-pane:last-child",
+    target: '.library-panes > [aria-label="Sideview"]',
     title: "Keep another list nearby",
-    text: "Your running order starts here. The bottom dots open other lists as tabs.",
+    text: "Your running order and saved list tabs live here.",
   },
   {
     target: ".set-generate-bar",
     title: "Find the flow",
-    text: "Generate arranges your songs. Undo takes you back. Export when you are ready.",
+    text: "Generate, undo, then export.",
   },
 ];
 export function Tutorial({
@@ -38,11 +38,28 @@ export function Tutorial({
   const [index, setIndex] = useState(0);
   const [box, setBox] = useState({ left: 0, top: 0, width: 0, height: 0 });
   const advancing = useRef(false);
+  const queuedAdvance = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const indexRef = useRef(index);
+  indexRef.current = index;
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   const step = steps[index];
-  function next() {
-    if (index === steps.length - 1) onClose();
-    else setIndex(index + 1);
+  function cancelQueued() {
+    if (queuedAdvance.current !== null) clearTimeout(queuedAdvance.current);
+    queuedAdvance.current = null;
+    advancing.current = false;
   }
+  function next() {
+    cancelQueued();
+    if (indexRef.current === steps.length - 1) closeRef.current();
+    else setIndex(indexRef.current + 1);
+  }
+  function previous() {
+    cancelQueued();
+    setIndex(Math.max(0, indexRef.current - 1));
+  }
+  const previousRef = useRef(previous);
+  previousRef.current = previous;
   const nextRef = useRef(next);
   nextRef.current = next;
   useLayoutEffect(() => {
@@ -70,34 +87,45 @@ export function Tutorial({
     };
   }, [step]);
   useEffect(() => {
-    const click = (e: MouseEvent) => {
+    const click = (event: MouseEvent) => {
       if (
-        (e.target as Element)?.closest("[data-tutorial-card]") ||
+        (event.target instanceof Element &&
+          event.target.closest("[data-tutorial-control]")) ||
         advancing.current
       )
         return;
-      const r = document.querySelector(step.target)?.getBoundingClientRect();
-      if (
-        r &&
-        e.clientX >= r.left - 12 &&
-        e.clientX <= r.right + 12 &&
-        e.clientY >= r.top - 12 &&
-        e.clientY <= r.bottom + 12
-      ) {
-        advancing.current = true;
-        setTimeout(() => nextRef.current(), 0);
+      advancing.current = true;
+      const scheduledIndex = indexRef.current;
+      // Let the real control receive its click before advancing the overlay.
+      queuedAdvance.current = setTimeout(() => {
+        queuedAdvance.current = null;
+        if (indexRef.current === scheduledIndex) nextRef.current();
+      }, 0);
+    };
+    const keys = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        cancelQueued();
+        closeRef.current();
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        event.stopPropagation();
+        nextRef.current();
+      } else if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        event.stopPropagation();
+        previousRef.current();
       }
     };
-    const escape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
     document.addEventListener("click", click, true);
-    document.addEventListener("keydown", escape);
+    document.addEventListener("keydown", keys, true);
     return () => {
+      cancelQueued();
       document.removeEventListener("click", click, true);
-      document.removeEventListener("keydown", escape);
+      document.removeEventListener("keydown", keys, true);
     };
-  }, [step, onClose]);
+  }, []);
   const cardWidth = Math.min(300, innerWidth - 24);
   const left = Math.max(
     12,
@@ -160,6 +188,7 @@ export function Tutorial({
           <button
             className="icon"
             aria-label="Close tutorial"
+            data-tutorial-control
             onClick={onClose}
           >
             <X size={16} />
@@ -167,13 +196,22 @@ export function Tutorial({
         </header>
         <h3>{step.title}</h3>
         <p>{step.text}</p>
-        <small>Click in the highlighted area to try it and continue.</small>
         <footer>
-          {onDemo && <button onClick={onDemo}>Try demo</button>}
-          {index > 0 && (
-            <button onClick={() => setIndex(index - 1)}>Back</button>
+          {onDemo && (
+            <button data-tutorial-control onClick={onDemo}>
+              Try demo
+            </button>
           )}
-          <button className="tutorial-next" onClick={next}>
+          {index > 0 && (
+            <button data-tutorial-control onClick={previous}>
+              Back
+            </button>
+          )}
+          <button
+            className="tutorial-next"
+            data-tutorial-control
+            onClick={next}
+          >
             {index === steps.length - 1 ? "Done" : "Next"}
             <ArrowRight size={14} />
           </button>

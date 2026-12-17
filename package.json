@@ -1,6 +1,6 @@
 {
   "name": "crate-relay",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "description": "Local DJ set planning workspace",
   "author": "Crate Relay contributors",
@@ -22,7 +22,11 @@
     "demo:planner": "node scripts/python.cjs scripts/demo_planner.py",
     "test:release": "node scripts/verify-release.cjs",
     "test:ui-models": "node --test scripts/test-ui-models.cjs",
-    "test:databases": "node scripts/verify-databases.cjs"
+    "test:databases": "node scripts/verify-databases.cjs",
+    "test:projects": "node --test desktop/projects.test.cjs",
+    "test:source-tree": "node scripts/test-source-tree.cjs",
+    "test:layout": "node scripts/verify-layout.cjs",
+    "test:files": "node scripts/verify-projects.cjs"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",

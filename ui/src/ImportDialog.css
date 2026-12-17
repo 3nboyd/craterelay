@@ -1,0 +1,101 @@
+.import-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted, #9296a0);
+  font-size: 12px;
+}
+.database-file-picker {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 14px;
+  border: 1px solid var(--border, #343741);
+  background: var(--panel, #1b1e25);
+  color: inherit;
+  border-radius: 9px;
+  cursor: pointer;
+  text-align: left;
+}
+.database-file-picker span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.database-file-picker:hover {
+  border-color: var(--accent, #9daaf5);
+}
+.database-file-picker:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.help-tip {
+  position: relative;
+  display: inline-block;
+  vertical-align: middle;
+  width: max-content;
+}
+.help-tip > summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  list-style: none;
+  cursor: pointer;
+  color: var(--muted, #9296a0);
+  padding: 3px;
+  border-radius: 50%;
+}
+.help-tip > summary::-webkit-details-marker {
+  display: none;
+}
+.help-tip > summary:hover,
+.help-tip[open] > summary {
+  color: var(--text, #eee);
+  background: #ffffff12;
+}
+.help-tip > div {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 5px);
+  left: 0;
+  min-width: 220px;
+  width: min(300px, 60vw);
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border, #343741);
+  background: #252831;
+  box-shadow: 0 8px 24px #0006;
+  color: #d4d5db;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 400;
+}
+.modal footer .help-tip > div {
+  top: auto;
+  bottom: calc(100% + 5px);
+}
+.settings-page .help-tip {
+  margin-top: 8px;
+}
+.settings-page label > .hint {
+  display: block;
+  font-weight: 400;
+  line-height: 1.5;
+  margin: 4px 0 8px;
+}
+.modal details.help-tip {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.modal .help-tip > summary {
+  font-size: inherit;
+}
+.import-heading .help-tip > div {
+  left: auto;
+  right: 0;
+}

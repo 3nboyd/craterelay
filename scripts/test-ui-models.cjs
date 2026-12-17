@@ -17,7 +17,7 @@ function load(name) {
   return module.exports;
 }
 const { reorderEntries, reorderError } = load("dragging");
-const { parseKey, keyDisplay } = load("keys");
+const { parseKey, keyDisplay, keyInterval } = load("keys");
 const entries = () =>
   ["a", "b", "c", "d", "e"].map((trackId) => ({
     trackId,
@@ -103,4 +103,42 @@ test("new library insertions cannot move exact endpoint anchors", () => {
   assert.ok(reorderError(base, reorderEntries(base, ["new"], "a")));
   assert.ok(reorderError(base, reorderEntries(base, ["new"], null)));
   assert.equal(reorderError(base, reorderEntries(base, ["new"], "e")), null);
+});
+
+test("transition intervals use directed pitch-class distances", () => {
+  const notes = [
+    "C",
+    "Db",
+    "D",
+    "Eb",
+    "E",
+    "F",
+    "F#",
+    "G",
+    "Ab",
+    "A",
+    "Bb",
+    "B",
+  ];
+  const labels = [
+    "P1",
+    "m2",
+    "M2",
+    "m3",
+    "M3",
+    "P4",
+    "TT",
+    "P5",
+    "m6",
+    "M6",
+    "m7",
+    "M7",
+  ];
+  notes.forEach((note, i) =>
+    assert.equal(keyInterval("C", note).label, labels[i]),
+  );
+  assert.equal(keyInterval("G", "C").label, "P4");
+  assert.equal(keyInterval("8B", "9B").label, "P5");
+  assert.equal(keyInterval("Db", "C#").label, "P1");
+  assert.equal(keyInterval(null, "C").label, "—");
 });

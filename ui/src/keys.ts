@@ -79,3 +79,53 @@ export function keyDisplay(
     known: true,
   };
 }
+
+const intervalLabels = [
+  "P1",
+  "m2",
+  "M2",
+  "m3",
+  "M3",
+  "P4",
+  "TT",
+  "P5",
+  "m6",
+  "M6",
+  "m7",
+  "M7",
+];
+const intervalNames = [
+  "perfect unison",
+  "minor second",
+  "major second",
+  "minor third",
+  "major third",
+  "perfect fourth",
+  "tritone",
+  "perfect fifth",
+  "minor sixth",
+  "major sixth",
+  "minor seventh",
+  "major seventh",
+];
+
+/** Directed ascending pitch-class distance; key mode does not change the tonic. */
+export function keyInterval(
+  from: string | null | undefined,
+  to: string | null | undefined,
+): { label: string; description: string; semitones: number | null } {
+  const left = parseKey(from),
+    right = parseKey(to);
+  if (!left || !right)
+    return {
+      label: "—",
+      description: `Interval unavailable: ${from || "Unknown key"} → ${to || "Unknown key"}`,
+      semitones: null,
+    };
+  const semitones = (right.pitch - left.pitch + 12) % 12;
+  return {
+    label: intervalLabels[semitones],
+    semitones,
+    description: `${names[left.pitch]} ${left.mode} → ${names[right.pitch]} ${right.mode} · ${intervalNames[semitones]} · ${semitones} semitones ascending`,
+  };
+}

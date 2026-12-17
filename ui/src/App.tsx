@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowUpRight,
   Check,
   ChevronRight,
   Clock3,
@@ -11,7 +10,6 @@ import {
   HelpCircle,
   Layers3,
   Library,
-  ListMusic,
   Plus,
   Search,
   Settings,
@@ -26,6 +24,15 @@ import {
 import { usePreview } from "./usePreview";
 import { PreviewBar } from "./PreviewBar";
 import { SetGraph } from "./SetGraph";
+import { SourceTree } from "./SourceTree";
+import {
+  canonicalGroup,
+  canonicalFolderPath,
+  folderContains,
+  groupTrackIds,
+} from "./sourceTreeModel";
+import { ResizeHandle } from "./ResizeHandle";
+import type { CSSProperties } from "react";
 import { Tutorial } from "./Tutorial";
 import type { SetBulkAction } from "./SetGraph";
 import { reorderEntries, reorderError } from "./dragging";
@@ -49,7 +56,67 @@ import type {
 } from "./types";
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const leaf = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() || p;
+function unrestricted(w: Workspace): Workspace {
+  if (w.brief.explicitPolicy === "Any / unknown allowed") return w;
+  return {
+    ...w,
+    brief: { ...w.brief, explicitPolicy: "Any / unknown allowed" },
+    plan: undefined,
+    draft: w.draft.map(
+      ({ semitones, performanceKey, transitionInfo, ...entry }) => {
+        void semitones;
+        void performanceKey;
+        void transitionInfo;
+        return entry;
+      },
+    ),
+  };
+}
+function rememberedWidth(key: string, fallback: number) {
+  try {
+    const n = Number(localStorage.getItem(key));
+    return Number.isFinite(n) && n >= 220 && n <= 460 ? n : fallback;
+  } catch {
+    return fallback;
+  }
+}
 export function App() {
+  const [folderWidth, setFolderWidth] = useState(() =>
+    rememberedWidth("crate.folderWidth", 285),
+  );
+  const [sideWidth, setSideWidth] = useState(() =>
+    rememberedWidth("crate.sideWidth", 300),
+  );
+  const [sideCollapsed, setSideCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("crate.sideCollapsed") === "true";
+    } catch {
+      return false;
+    }
+  });
+  const [browserTop, setBrowserTop] = useState(380);
+  const [browserBottom, setBrowserBottom] = useState(8);
+  const [windowWidth, setWindowWidth] = useState(window.innerWidth);
+  const shellRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const resize = () => setWindowWidth(window.innerWidth);
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
+  const maxFolders = Math.max(220, Math.min(460, windowWidth - 610));
+  const actualFolderWidth = Math.min(folderWidth, maxFolders);
+  const maxSide = Math.max(
+    220,
+    Math.min(460, windowWidth - actualFolderWidth - 410),
+  );
+  const actualSideWidth = Math.min(sideWidth, maxSide);
+  useEffect(() => {
+    try {
+      localStorage.setItem("crate.folderWidth", String(folderWidth));
+      localStorage.setItem("crate.sideWidth", String(sideWidth));
+      localStorage.setItem("crate.sideCollapsed", String(sideCollapsed));
+    } catch {}
+  }, [folderWidth, sideWidth, sideCollapsed]);
   const [preferences, setPreferences] =
     useState<Preferences>(defaultPreferences);
   const [databaseMenu, setDatabaseMenu] = useState<{
@@ -206,8 +273,10 @@ export function App() {
           });
           setExportFormat(data.preferences?.defaultExport || "txt");
           setWorkspace(
-            data.workspace ||
-              emptyWorkspace({ ...defaultPreferences, ...data.preferences }),
+            unrestricted(
+              data.workspace ||
+                emptyWorkspace({ ...defaultPreferences, ...data.preferences }),
+            ),
           );
           setSaveState("Loaded");
           setReady(true);
@@ -232,7 +301,8 @@ export function App() {
       .catch(() => {})
       .then(async () => {
         try {
-          await window.crate!.save(workspace);
+          const saved = await window.crate!.save(workspace);
+          if (saved.warning) notify(saved.warning);
           if (serial === currentSave.current)
             setSaveState(
               `Auto saved at ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" })}`,
@@ -287,41 +357,48 @@ export function App() {
   const folders = useMemo(() => {
     const map = new Map<string, number>();
     for (const t of tracks) {
-      const parts = t.folder.split("/");
+      const canonical = canonicalFolderPath(t.folder);
+      const parts = canonical.split("/");
+      if (canonical.startsWith("/") && !canonical.startsWith("//"))
+        map.set("/", (map.get("/") || 0) + 1);
       for (let i = 1; i <= parts.length; i++) {
         const path = parts.slice(0, i).join("/");
         if (path && parts[i - 1]) map.set(path, (map.get(path) || 0) + 1);
       }
     }
     return [...map]
-      .filter(([p]) => p.split("/").filter(Boolean).length >= 2)
+      .filter(([p]) => Boolean(p))
       .map(([path, count]) => ({ path, count }))
       .sort((a, b) => a.path.localeCompare(b.path));
   }, [tracks]);
   const collection = library.collections.find((c) => scope === `list:${c.id}`);
-  const scopeTitle =
-    scope === "all"
-      ? "All tracks"
-      : scope === "selected"
-        ? "Selected pool"
-        : collection?.name || leaf(scope.slice(7));
+  const scopeTitle = sourceName(scope);
   const filtered = useMemo(() => {
-    const list = collection ? new Set(collection.trackIds) : null;
+    const groupIds = scope.startsWith("group:")
+      ? groupTrackIds(library.collections, scope.slice(6))
+      : null;
+    const list = collection
+      ? new Set(collection.trackIds)
+      : groupIds
+        ? new Set(groupIds)
+        : null;
     const search = query.toLowerCase().trim();
-    const orderedTracks = collection
-      ? collection.trackIds
-          .map((id) => byId.get(id))
-          .filter((t): t is Track => Boolean(t))
-      : tracks;
+    const orderedTracks =
+      collection || groupIds
+        ? (collection?.trackIds || groupIds || [])
+            .map((id) => byId.get(id))
+            .filter((t): t is Track => Boolean(t))
+        : tracks;
     let rows = orderedTracks.filter((t) => {
       if (scope === "selected" && !selected.has(t.id)) return false;
-      if (scope.startsWith("list:") && !list?.has(t.id)) return false;
+      if (
+        (scope.startsWith("list:") || scope.startsWith("group:")) &&
+        !list?.has(t.id)
+      )
+        return false;
       if (
         scope.startsWith("folder:") &&
-        !(
-          t.folder === scope.slice(7) ||
-          t.folder.startsWith(scope.slice(7) + "/")
-        )
+        !folderContains(t.folder, scope.slice(7))
       )
         return false;
       if (
@@ -554,10 +631,35 @@ export function App() {
       return true;
     return editDraft(next);
   }
+  function removeEntries(ids: string[]) {
+    const chosen = new Set(ids),
+      before = workspace.draft;
+    const next = before
+      .filter((e) => !chosen.has(e.trackId))
+      .map((entry, index, array) => {
+        const oldIndex = before.findIndex((e) => e.trackId === entry.trackId);
+        return {
+          ...entry,
+          anchor:
+            entry.anchor?.kind === "position"
+              ? { ...entry.anchor, value: String(index + 1) }
+              : entry.anchor,
+          transitionLocked: Boolean(
+            entry.transitionLocked &&
+            array[index + 1] &&
+            before[oldIndex + 1]?.trackId === array[index + 1]?.trackId,
+          ),
+        };
+      });
+    patch({ draft: next });
+    setSetSelection(
+      (current) => new Set([...current].filter((id) => !chosen.has(id))),
+    );
+  }
   function bulkSet(ids: string[], action: SetBulkAction) {
     const chosen = new Set(ids);
     if (action === "remove") {
-      editDraft(workspace.draft.filter((e) => !chosen.has(e.trackId)));
+      removeEntries(ids);
       return;
     }
     if (action.startsWith("section:") && action !== "section:clear") {
@@ -703,7 +805,19 @@ export function App() {
     return (
       ["running", "all", "selected"].includes(source) ||
       library.collections.some((c) => source === `list:${c.id}`) ||
-      folders.some((f) => source === `folder:${f.path}`)
+      folders.some((f) => source === `folder:${f.path}`) ||
+      (source.startsWith("group:") &&
+        library.collections.some((c) => {
+          const group = canonicalGroup(c.group);
+          const path = canonicalGroup(`${group}/${c.name}`);
+          const target = canonicalGroup(source.slice(6));
+          return (
+            group === target ||
+            group.startsWith(target + "/") ||
+            (c.kind === "folder" &&
+              (path === target || path.startsWith(target + "/")))
+          );
+        }))
     );
   }
   function sourceName(source: string) {
@@ -712,7 +826,7 @@ export function App() {
     if (source === "selected") return "Selected pool";
     return (
       library.collections.find((c) => source === `list:${c.id}`)?.name ||
-      leaf(source.slice(7))
+      leaf(source.slice(source.startsWith("group:") ? 6 : 7))
     );
   }
   function sourceTracks(source: string): Track[] {
@@ -727,11 +841,11 @@ export function App() {
         .filter((t): t is Track => Boolean(t));
     if (source === "selected") return tracks.filter((t) => selected.has(t.id));
     if (source.startsWith("folder:"))
-      return tracks.filter(
-        (t) =>
-          t.folder === source.slice(7) ||
-          t.folder.startsWith(source.slice(7) + "/"),
-      );
+      return tracks.filter((t) => folderContains(t.folder, source.slice(7)));
+    if (source.startsWith("group:"))
+      return groupTrackIds(library.collections, source.slice(6))
+        .map((id) => byId.get(id))
+        .filter((t): t is Track => Boolean(t));
     const collection = library.collections.find(
       (c) => source === `list:${c.id}`,
     );
@@ -783,7 +897,7 @@ export function App() {
     else add(ids);
   }
   const visibleSideScope = validSource(sideScope) ? sideScope : "running";
-  const sideTitle = sourceName(visibleSideScope);
+
   const sideRows = sourceTracks(visibleSideScope).filter(
     (t) =>
       (sideFilter !== "cues" || t.cues.some((c) => c.type === "cue")) &&
@@ -1002,7 +1116,7 @@ export function App() {
       clearArtworkCache();
       loadedRealLibrary.current = true;
       setLibrary(data);
-      setWorkspace(data.workspace || emptyWorkspace(preferences));
+      setWorkspace(unrestricted(data.workspace || emptyWorkspace(preferences)));
       setDemo(false);
       setHistory([]);
       setScope("all");
@@ -1032,8 +1146,10 @@ export function App() {
       loadedRealLibrary.current = true;
       setLibrary(data);
       setWorkspace(
-        data.workspace ||
-          emptyWorkspace({ ...defaultPreferences, ...data.preferences }),
+        unrestricted(
+          data.workspace ||
+            emptyWorkspace({ ...defaultPreferences, ...data.preferences }),
+        ),
       );
       setDemo(false);
       setHistory([]);
@@ -1061,7 +1177,12 @@ export function App() {
       const result = await window.crate.generate({
         workspace: {
           ...snapshot,
-          brief: { ...snapshot.brief, scoring, playFraction },
+          brief: {
+            ...snapshot.brief,
+            scoring,
+            playFraction,
+            explicitPolicy: "Any / unknown allowed",
+          },
         },
         poolIds,
       });
@@ -1081,7 +1202,12 @@ export function App() {
       player.stop();
       change({
         ...snapshot,
-        brief: { ...snapshot.brief, scoring, playFraction },
+        brief: {
+          ...snapshot.brief,
+          scoring,
+          playFraction,
+          explicitPolicy: "Any / unknown allowed",
+        },
         draft: result.entries,
         plan: {
           algorithm: result.algorithm!,
@@ -1120,44 +1246,97 @@ export function App() {
       setBusy(false);
     }
   }
-  async function project(action: "save" | "open") {
-    if (!window.crate || demo) {
-      notify(
-        "Project files are available for imported libraries in the desktop app.",
-      );
+  async function project(action: "save" | "saveAs" | "open") {
+    if (
+      !window.crate ||
+      demo ||
+      !loadedRealLibrary.current ||
+      busy ||
+      switchingDatabase
+    )
       return;
-    }
+    setBusy(true);
     try {
-      if (action === "save") {
-        const result = await window.crate.saveProject(workspace);
-        if (result.saved) notify("Project copy saved.");
+      await saveQueue.current;
+      if (action !== "open") {
+        const result = await window.crate.saveProject(
+          workspaceRef.current,
+          action === "saveAs",
+        );
+        if (result.saved) notify(`Saved ${leaf(result.path || "project")}`);
       } else {
         const result = await window.crate.openProject();
         if (result) {
-          change(result);
+          const { projectPath, ...opened } = result;
+          void projectPath;
+          setHistory([]);
+          setSetSelection(new Set());
+          setWorkspace(unrestricted(opened));
           notify("Project opened.");
         }
       }
     } catch (e) {
       notify(err(e));
+    } finally {
+      setBusy(false);
     }
   }
-  const sourceItems =
-    sourceTab === "lists"
-      ? library.collections.filter((c) =>
-          c.name.toLowerCase().includes(sourceSearch.toLowerCase()),
-        )
-      : [];
+  const commands = useRef<
+    (command: "save" | "saveAs" | "open" | "export") => void
+  >(() => {});
+  commands.current = (command) => {
+    if (command === "export") setModal("export");
+    else void project(command);
+  };
+  useEffect(
+    () => window.crate?.onCommand?.((command) => commands.current(command)),
+    [],
+  );
+  useLayoutEffect(() => {
+    const shell = shellRef.current;
+    if (!shell) return;
+    const update = () => {
+      const pane = shell.querySelector(".library-panes");
+      if (pane) {
+        setBrowserTop(
+          Math.round(
+            pane.getBoundingClientRect().top -
+              shell.getBoundingClientRect().top,
+          ),
+        );
+        setBrowserBottom(
+          Math.round(
+            shell.getBoundingClientRect().bottom -
+              pane.getBoundingClientRect().bottom,
+          ),
+        );
+      }
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(shell);
+    shell
+      .querySelectorAll(
+        ".workspace-header,.set-panel,.library-panes,.demo-return",
+      )
+      .forEach((element) => observer.observe(element));
+    update();
+    return () => observer.disconnect();
+  }, [view, demo, player.track]);
   return (
-    <div className="app-shell" inert={switchingDatabase || undefined}>
+    <div
+      ref={shellRef}
+      className={`app-shell compact-workspace ${view === "settings" ? "showing-settings" : ""} ${window.crate?.platform === "darwin" ? "on-mac" : ""}`}
+      style={
+        {
+          "--folder-width": `${actualFolderWidth}px`,
+          "--sideview-width": `${actualSideWidth}px`,
+          "--browser-top": `${browserTop}px`,
+          "--browser-bottom": `${browserBottom}px`,
+        } as CSSProperties
+      }
+      inert={switchingDatabase || undefined}
+    >
       <aside className="sidebar">
-        <div className="traffic-space" />
-        <div className="brand">
-          <span className="brand-icon">
-            <Layers3 size={21} />
-          </span>
-          crate relay<span className="beta">EARLY</span>
-        </div>
         <button
           className="database-switch"
           aria-label="Switch database"
@@ -1177,7 +1356,34 @@ export function App() {
           </span>
           <ChevronRight size={13} />
         </button>
-        <div className="side-section-label">WORKSPACE</div>
+        <div className="source-actions">
+          <button
+            className="button"
+            onClick={() => {
+              setView("workspace");
+              setSideCollapsed(false);
+              setTutorial(true);
+            }}
+          >
+            <HelpCircle size={14} />
+            Tutorial
+          </button>
+          <button
+            className="icon"
+            aria-label="Database health"
+            onClick={() => setModal("report")}
+          >
+            <ShieldCheck size={15} />
+          </button>
+          <button
+            className="button"
+            aria-label="Import library"
+            onClick={() => setModal("import")}
+          >
+            <Plus size={14} />
+            Database import
+          </button>
+        </div>
         <button
           className={`nav-item ${scope === "all" ? "active" : ""}`}
           onClick={() => openMainSource("all")}
@@ -1195,10 +1401,6 @@ export function App() {
         >
           <Check size={17} />
           Selected pool<span>{selected.size}</span>
-        </button>
-        <button className="nav-item" onClick={() => setModal("import")}>
-          <Plus size={17} />
-          Import library
         </button>
         <div className="source-tabs">
           <button
@@ -1224,81 +1426,33 @@ export function App() {
           />
         </div>
         <div className="sources">
-          {sourceItems.map((c) => (
-            <button
-              key={c.id}
-              className={`source-item ${scope === `list:${c.id}` ? "active" : ""}`}
-              title={`${c.group} / ${c.name}`}
-              onClick={() => openMainSource(`list:${c.id}`)}
-              draggable
-              onDragStart={(e) => startSourceDrag(e, `list:${c.id}`)}
-            >
-              <ListMusic size={15} />
-              <span>{c.name}</span>
-              <small>{c.trackIds.length}</small>
-            </button>
-          ))}
-          {sourceTab === "folders" &&
-            folders
-              .filter((f) =>
-                f.path.toLowerCase().includes(sourceSearch.toLowerCase()),
-              )
-              .map((f) => (
-                <button
-                  key={f.path}
-                  className={`source-item ${scope === `folder:${f.path}` ? "active" : ""}`}
-                  onClick={() => openMainSource(`folder:${f.path}`)}
-                  draggable
-                  onDragStart={(e) => startSourceDrag(e, `folder:${f.path}`)}
-                  title={f.path}
-                >
-                  <Folder size={14} />
-                  <span>{leaf(f.path)}</span>
-                  <small>{f.count}</small>
-                </button>
-              ))}
-          {sourceTab === "lists" && !sourceItems.length && (
-            <p className="side-empty">
-              {tracks.length
-                ? "No matching lists. Import MyLists to bring them in."
-                : "Your playlists will live here."}
-            </p>
-          )}
-        </div>
-        <div className="side-bottom">
-          <button className="local-card" onClick={() => setModal("report")}>
-            <span className="online-dot" />
-            <div>
-              <strong>
-                {demo
-                  ? "Demo library"
-                  : library.report?.source || "Local workspace"}
-              </strong>
-              <small>
-                {demo ? "Fictional tracks" : "Your music stays yours"}
-              </small>
-            </div>
-            <ChevronRight size={14} />
-          </button>
-          <button
-            className="nav-item"
-            onClick={() => {
-              setView("workspace");
-              setTutorial(true);
-            }}
-          >
-            <HelpCircle size={16} />
-            Tutorial
-            <ArrowUpRight size={13} />
-          </button>
+          <SourceTree
+            collections={library.collections}
+            folders={folders}
+            mode={sourceTab}
+            query={sourceSearch}
+            scope={scope}
+            onOpen={openMainSource}
+            onDragStart={startSourceDrag}
+          />
         </div>
       </aside>
+      {view === "workspace" && (
+        <ResizeHandle
+          label="Folder browser width"
+          value={actualFolderWidth}
+          min={220}
+          max={maxFolders}
+          onChange={setFolderWidth}
+          onReset={() => setFolderWidth(285)}
+          className="folder-resizer"
+        />
+      )}
       <main className={`main ${player.track ? "has-preview" : ""}`}>
         <div className="titlebar">
-          <span>
-            <span className="crumb">WORKSPACE</span>
-            <ChevronRight size={12} />
-            Set builder
+          <span className="compact-brand">
+            <Layers3 size={17} />
+            crate relay
           </span>
           <div>
             <span className="save-state" aria-live="polite">
@@ -1366,7 +1520,23 @@ export function App() {
                 </button>
                 <button className="button" onClick={() => project("save")}>
                   <FileJson size={15} />
-                  <span>Save copy</span>
+                  <span>Save</span>
+                </button>
+                <button
+                  className="button"
+                  aria-label="Save As"
+                  title="Save As…"
+                  onClick={() => project("saveAs")}
+                >
+                  <MoreHorizontal size={16} />
+                </button>
+                <button
+                  className="icon"
+                  aria-label="Show Crate Relay folder"
+                  title="Show Crate Relay folder"
+                  onClick={() => window.crate?.filesFolder()}
+                >
+                  <Folder size={16} />
                 </button>
                 <button
                   className="button primary"
@@ -1440,9 +1610,7 @@ export function App() {
                   onInspect={setInspect}
                   onChangeEntry={setEntry}
                   onMove={move}
-                  onRemove={(id) =>
-                    editDraft(workspace.draft.filter((e) => e.trackId !== id))
-                  }
+                  onRemove={(id) => removeEntries([id])}
                   onDrop={drop}
                   must={must}
                   onMust={(id) => toggleRule(id, "mustPlay")}
@@ -1468,71 +1636,6 @@ export function App() {
                     <Settings size={13} /> Priorities & pace
                   </button>
                 </div>
-                {workspace.plan && (
-                  <details className="plan-details">
-                    <summary>Why this order</summary>
-                    <ul>
-                      {workspace.plan.notes.map((note, index) => (
-                        <li key={index}>{note}</li>
-                      ))}
-                    </ul>
-                    <ol>
-                      {workspace.draft.map((entry, index) => (
-                        <li key={entry.trackId}>
-                          <strong>{byId.get(entry.trackId)?.title}</strong>
-                          {index === 0 ||
-                          workspace.draft[index - 1].breakAfter ? (
-                            <span>
-                              {index === 0 ? "Opener" : "Act opener"} · cost{" "}
-                              {entry.transitionInfo?.cost.toFixed(2)}
-                            </span>
-                          ) : (
-                            <span>
-                              {entry.transitionInfo?.keyRelation} ·{" "}
-                              {entry.transitionInfo?.bpmChangePercent === null
-                                ? "unknown BPM"
-                                : `${entry.transitionInfo?.bpmChangePercent?.toFixed(1)}% BPM gap`}{" "}
-                              · cost {entry.transitionInfo?.cost.toFixed(2)}
-                            </span>
-                          )}
-                          {entry.transitionInfo && (
-                            <span>
-                              Weighted costs: tempo{" "}
-                              {entry.transitionInfo.tempoCost.toFixed(2)}
-                              {" · "}key{" "}
-                              {entry.transitionInfo.keyCost.toFixed(2)}
-                              {Boolean(entry.transitionInfo.sectionCost) &&
-                                ` · section ${entry.transitionInfo.sectionCost!.toFixed(2)}`}
-                              {Boolean(entry.semitones) &&
-                                ` · key shift ${(entry.transitionInfo.shiftCost ?? Math.abs(entry.semitones!) * 0.5).toFixed(2)}`}
-                            </span>
-                          )}
-                          {Boolean(entry.semitones) && (
-                            <span>
-                              Controller key shift:{" "}
-                              {entry.semitones! > 0 ? "+" : ""}
-                              {entry.semitones} semitone
-                            </span>
-                          )}
-                        </li>
-                      ))}
-                    </ol>
-                    <p>
-                      {workspace.plan.stats.states} states ·{" "}
-                      {workspace.plan.stats.edgesScored} scored candidate edges
-                      · {workspace.plan.stats.backtracks} backtracks
-                      {workspace.plan.stats.optimizationChecks !==
-                        undefined && (
-                        <>
-                          {" "}
-                          · {workspace.plan.stats.improvements ?? 0}{" "}
-                          improvements from{" "}
-                          {workspace.plan.stats.optimizationChecks} checks
-                        </>
-                      )}
-                    </p>
-                  </details>
-                )}
                 <footer className="set-generate-bar">
                   {" "}
                   <button
@@ -1547,7 +1650,9 @@ export function App() {
                   </button>
                 </footer>
               </section>
-              <div className="library-panes has-side-library">
+              <div
+                className={`library-panes has-side-library ${sideCollapsed ? "sideview-collapsed" : ""}`}
+              >
                 <LibraryPane
                   title={scopeTitle}
                   tracks={filtered.slice(0, limit)}
@@ -1582,7 +1687,6 @@ export function App() {
                   extraCount={otherMatches.length}
                   onLoadMoreExtra={() => setOtherLimit((v) => v + 30)}
                   showArtwork={preferences.showArtwork}
-                  onImport={() => setModal("import")}
                   emptyContent={
                     <div className="empty-library">
                       <h3>
@@ -1629,52 +1733,76 @@ export function App() {
                     </>
                   }
                 />
-                <LibraryPane
-                  title={`Side · ${sideTitle}`}
-                  tracks={sideTracks.slice(0, sideLimit)}
-                  totalCount={sideTracks.length}
-                  view={preferences.sideLibraryView}
-                  selectedIds={selected}
-                  draftIds={draftIds}
-                  mustIds={must}
-                  bannedIds={banned}
-                  anchoredIds={anchoredIds}
-                  playingId={player.playing ? player.track?.id : null}
-                  keyNotation={preferences.keyNotation}
-                  onToggleKeyNotation={toggleKeys}
-                  onSelect={selectLibrary}
-                  onContextMenu={openLibraryMenu}
-                  onPreview={(t) => player.toggle(t)}
-                  onInspect={setInspect}
-                  onAdd={(id) => add([id])}
-                  onPin={pinTrack}
-                  query=""
-                  onQueryChange={() => {}}
-                  hideSearch
-                  sort={sideSort}
-                  onSortChange={setSideSort}
-                  metadataFilter={sideFilter}
-                  onMetadataFilterChange={setSideFilter}
-                  onSourceDrop={openSideSource}
-                  onViewChange={(v) =>
-                    displayPreference({ sideLibraryView: v })
+                {!sideCollapsed && (
+                  <ResizeHandle
+                    label="Sideview width"
+                    value={actualSideWidth}
+                    min={220}
+                    max={maxSide}
+                    onChange={setSideWidth}
+                    reverse
+                    onReset={() => setSideWidth(300)}
+                  />
+                )}
+                {!sideCollapsed && (
+                  <LibraryPane
+                    title="Sideview"
+                    hideHeading
+                    tracks={sideTracks.slice(0, sideLimit)}
+                    totalCount={sideTracks.length}
+                    view={preferences.sideLibraryView}
+                    selectedIds={selected}
+                    draftIds={draftIds}
+                    mustIds={must}
+                    bannedIds={banned}
+                    anchoredIds={anchoredIds}
+                    playingId={player.playing ? player.track?.id : null}
+                    keyNotation={preferences.keyNotation}
+                    onToggleKeyNotation={toggleKeys}
+                    onSelect={selectLibrary}
+                    onContextMenu={openLibraryMenu}
+                    onPreview={(t) => player.toggle(t)}
+                    onInspect={setInspect}
+                    onAdd={(id) => add([id])}
+                    onPin={pinTrack}
+                    query=""
+                    onQueryChange={() => {}}
+                    hideSearch
+                    sort={sideSort}
+                    onSortChange={setSideSort}
+                    metadataFilter={sideFilter}
+                    onMetadataFilterChange={setSideFilter}
+                    onSourceDrop={openSideSource}
+                    onViewChange={(v) =>
+                      displayPreference({ sideLibraryView: v })
+                    }
+                    tabs={sideTabsBar}
+                    showArtwork={preferences.showArtwork}
+                    onSelectAll={() =>
+                      changeVisibleSelection(
+                        sideTracks.map((t) => t.id),
+                        true,
+                      )
+                    }
+                    onClearSelection={() =>
+                      changeVisibleSelection(
+                        sideTracks.map((t) => t.id),
+                        false,
+                      )
+                    }
+                    onLoadMore={() => setSideLimit((v) => v + 100)}
+                  />
+                )}
+                <button
+                  className="sideview-toggle"
+                  aria-expanded={!sideCollapsed}
+                  aria-label={
+                    sideCollapsed ? "Expand Sideview" : "Collapse Sideview"
                   }
-                  tabs={sideTabsBar}
-                  showArtwork={preferences.showArtwork}
-                  onSelectAll={() =>
-                    changeVisibleSelection(
-                      sideTracks.map((t) => t.id),
-                      true,
-                    )
-                  }
-                  onClearSelection={() =>
-                    changeVisibleSelection(
-                      sideTracks.map((t) => t.id),
-                      false,
-                    )
-                  }
-                  onLoadMore={() => setSideLimit((v) => v + 100)}
-                />
+                  onClick={() => setSideCollapsed((v) => !v)}
+                >
+                  Sideview
+                </button>
               </div>
             </div>
           </>
@@ -1753,18 +1881,6 @@ export function App() {
             </div>
           </Modal>
         )}
-        <div className="app-footer">
-          <span>
-            <ShieldCheck size={12} />
-            LOCAL & OFFLINE
-          </span>
-          <span>
-            {demo
-              ? "DEMO DATA · NO AUDIO"
-              : `${library.report?.format === "VirtualDJ_Database" ? "VIRTUALDJ" : library.report?.format === "DJ_PLAYLISTS" ? "REKORDBOX" : library.report?.format?.toUpperCase() || "NO LIBRARY"} · SOURCES READ ONLY`}
-          </span>
-          <span>CRATE RELAY / 0.7.0</span>
-        </div>
       </main>
       {toast && (
         <div className="toast" role="status">
@@ -1918,18 +2034,17 @@ export function App() {
                   {library.report.unknownBpm} without BPM ·{" "}
                   {library.report.unknownKey} without key
                 </p>
-                <p className="hint">
-                  Explicitness remains unknown unless supplied.
-                </p>
-                {library.report.notes.map((n, i) => (
-                  <p className="notice" key={i}>
-                    {n}
-                  </p>
-                ))}
-                <p className="hint">
-                  Imported from {library.report.source}. Source files were read
-                  only. Database paths and original values are preserved.
-                </p>
+
+                {library.report.notes.length > 0 && (
+                  <details className="health-notes">
+                    <summary>Import details</summary>
+                    {library.report.notes.map((n, i) => (
+                      <p className="notice" key={i}>
+                        {n}
+                      </p>
+                    ))}
+                  </details>
+                )}
               </>
             ) : (
               <p className="muted">
@@ -1940,7 +2055,7 @@ export function App() {
             )}
           </div>
           <footer>
-            <span className="hint">No cloud connection</span>
+            <span />
             <button className="button primary" onClick={() => setModal(null)}>
               Done
             </button>

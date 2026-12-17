@@ -109,20 +109,14 @@ let app;
   }
   // Whole-list drags route independently to each library or the set.
   await expect(page.locator(".library-pane")).toHaveCount(2);
-  await expect(sideLibrary()).toHaveAttribute(
-    "aria-label",
-    "Side · Running order",
-  );
+  await expect(sideLibrary()).toHaveAttribute("aria-label", "Sideview");
   await expect(sideLibrary().getByRole("textbox")).toHaveCount(0);
   await expect(page.locator(".library-pane select")).toHaveCount(0);
   await sourceDrop(mainLibrary(), "list:release-dawn");
   await expect(mainLibrary()).toHaveAttribute("aria-label", "Dawn crate");
   await expect(mainLibrary().locator(".library-track")).toHaveCount(4);
   await sourceDrop(sideLibrary(), "list:release-late");
-  await expect(sideLibrary()).toHaveAttribute(
-    "aria-label",
-    "Side · Late crate",
-  );
+  await expect(sideLibrary()).toHaveAttribute("aria-label", "Sideview");
   await expect(sideLibrary().locator(".library-track")).toHaveCount(4);
   await expect(
     page.getByRole("tab", { name: "Late crate", exact: true }),
@@ -214,10 +208,7 @@ let app;
   await expect(page.locator(".graph-name strong").first()).toHaveText(
     titles[0],
   );
-  await expect(sideLibrary()).toHaveAttribute(
-    "aria-label",
-    "Side · Running order",
-  );
+  await expect(sideLibrary()).toHaveAttribute("aria-label", "Sideview");
   await expect(sideLibrary().locator(".library-track")).toHaveCount(8);
   const sideOrderIds = async () =>
     sideLibrary()
@@ -244,6 +235,16 @@ let app;
     path: path.join(base, "tutorial.png"),
     animations: "disabled",
   });
+  await expect(page.getByText(/click.*to try/i)).toHaveCount(0);
+  await page.getByRole("treeitem").first().focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(
+    page.getByRole("dialog", { name: "Quick tutorial" }),
+  ).toContainText("Pick your songs");
+  await page.keyboard.press("ArrowLeft");
+  await expect(
+    page.getByRole("dialog", { name: "Quick tutorial" }),
+  ).toContainText("Choose a list");
   await page.locator(".source-item").first().click();
   await expect(
     page.getByRole("dialog", { name: "Quick tutorial" }),
@@ -450,6 +451,13 @@ let app;
   ).toHaveCount(0);
   const lastTitle = await page.locator(".graph-name strong").last().innerText();
   await anchor(lastTitle, "Last song");
+  // Intentional trash removal is allowed even for an anchored/locked song.
+  await page
+    .getByRole("button", { name: `Remove ${titles[0]} from set`, exact: true })
+    .click();
+  await expect(page.locator(".graph-card")).toHaveCount(7);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.locator(".graph-card")).toHaveCount(8);
   const data = await page.evaluate(() => window.crate.load());
   if (new Set(data.workspace.draft.map((e) => e.trackId)).size !== 8)
     throw new Error("Duplicate result");
@@ -561,7 +569,8 @@ let app;
   await page.getByRole("button", { name: "Excluded", exact: true }).click();
   await page.getByRole("button", { name: "Close dialog", exact: true }).click();
   await page.getByRole("button", { name: "Generate", exact: true }).click();
-  await expect(page.locator(".plan-details")).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("Generated");
+  await expect(page.locator(".plan-details")).toHaveCount(0);
   await expect(page.getByText(/^Auto saved at /)).toBeVisible();
   const dismiss = page.getByRole("button", {
     name: "Dismiss message",
@@ -593,10 +602,16 @@ let app;
   await choose(closerTitle, "Add act break after song");
   await expect(page.locator(".act-divider")).toHaveCount(1);
   await page.getByRole("button", { name: "Generate", exact: true }).click();
-  await expect(page.locator(".plan-details")).toContainText(
-    "2 acts planned independently",
-  );
+  await expect(page.locator(".act-divider")).toHaveCount(1);
   await expect(page.getByText(/^Auto saved at /)).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("Generated");
+  await expect
+    .poll(
+      async () =>
+        (await page.evaluate(() => window.crate.load())).workspace.draft[4]
+          ?.transitionInfo?.actIndex,
+    )
+    .toBe(1);
   const afterActs = (await page.evaluate(() => window.crate.load())).workspace
     .draft;
   const sameIds = (a, b) =>
@@ -638,7 +653,7 @@ let app;
   await expect(menu).toHaveCount(0);
   await expect(
     page.locator(".graph-card").first().getByRole("button"),
-  ).toHaveCount(5);
+  ).toHaveCount(6);
   await page.locator(".graph-scroll").evaluate((el) => {
     el.scrollLeft = 0;
   });
@@ -651,21 +666,16 @@ let app;
     path: path.join(base, "set-builder.png"),
     animations: "disabled",
   });
-  await page.getByText("Why this order", { exact: true }).click();
-  await expect(page.locator(".plan-details")).toContainText(
-    "Weighted costs: tempo",
+  await expect(page.getByText("Why this order", { exact: true })).toHaveCount(
+    0,
   );
-  await expect(page.locator(".plan-details")).toContainText(
-    "not a proven global optimum",
-  );
-  await page.getByText("Why this order", { exact: true }).click();
   await app.evaluate(({ dialog }, base) => {
     dialog.showSaveDialog = async (_window, options) => ({
       canceled: false,
       filePath: pathJoin(base, options.defaultPath),
     });
     function pathJoin(a, b) {
-      return a + "/" + b;
+      return a + "/" + b.split(/[\\/]/).pop();
     }
   }, base);
   await page.getByRole("button", { name: "Export set", exact: true }).click();
@@ -764,10 +774,10 @@ let app;
     .getByRole("button", { name: "Import library", exact: true })
     .first()
     .click();
-  await page.getByRole("button", { name: /Choose library export/ }).click();
+  await page.getByRole("button", { name: /Choose database file/ }).click();
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "Import library", exact: true })
+    .getByRole("button", { name: "Import database", exact: true })
     .click();
   await expect(mainLibrary().locator(".track-row")).toHaveCount(1);
   await expect(mainLibrary().locator(".track-info strong")).toHaveText(
@@ -790,10 +800,10 @@ let app;
     .getByRole("button", { name: "Import library", exact: true })
     .first()
     .click();
-  await page.getByRole("button", { name: /Choose library export/ }).click();
+  await page.getByRole("button", { name: /Choose database file/ }).click();
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "Import library", exact: true })
+    .getByRole("button", { name: "Import database", exact: true })
     .click();
   await expect(mainLibrary().locator(".track-row")).toHaveCount(32);
   await page

@@ -143,7 +143,9 @@ def parse_engine(file,mappings):
             for r in conn.execute('SELECT id,listId,trackId,nextEntityId FROM PlaylistEntity LIMIT 1000001'):
                 members.setdefault(r['listId'],[]).append(dict(r))
             if sum(map(len,members.values()))>1000000:raise ValueError('Too many Engine playlist entries.')
+            parents={row['parentListId'] for row in playlists.values()}
             for pid,row in playlists.items():
+                if not row['title'] and not members.get(pid) and (row['parentListId'] not in playlists or row['parentListId']==pid):continue
                 names=[];parent=row['parentListId'];seen={pid}
                 while parent in playlists and parent not in seen:
                     seen.add(parent);names.insert(0,playlists[parent]['title']);parent=playlists[parent]['parentListId']
@@ -151,7 +153,7 @@ def parse_engine(file,mappings):
                 for member in ordered:
                     if member['trackId'] in refs:ids.append(refs[member['trackId']])
                     else:missing+=1
-                lists.append({'id':identifier('engine:'+str(file)+':'+str(pid)),'name':row['title'] or 'Untitled','group':' / '.join(n for n in names if n),'trackIds':list(dict.fromkeys(ids)),'kind':'playlist'})
+                lists.append({'id':identifier('engine:'+str(file)+':'+str(pid)),'name':row['title'] or 'Untitled','group':' / '.join(n for n in names if n),'trackIds':list(dict.fromkeys(ids)),'kind':'folder' if pid in parents and not members.get(pid) else 'playlist'})
         notes=['Engine cues and waveforms are not imported; the vendor database is read-only.']
         if missing:notes.append(f'{missing} external or missing playlist references were skipped.')
         return tracks,lists,notes
@@ -175,11 +177,10 @@ def parse_pdb(file,mappings):
     for r in sorted(db.playlist_entries,key=lambda e:e.entry_index):
         if r.track_id in refs:members.setdefault(r.playlist_id,[]).append(refs[r.track_id])
     for node in sorted(nodes.values(),key=lambda n:n.sort_order):
-        if node.is_folder:continue
         names=[];parent=node.parent_id;seen={node.id}
         while parent in nodes and parent not in seen:
             seen.add(parent);names.insert(0,nodes[parent].name);parent=nodes[parent].parent_id
-        lists.append({'id':identifier('pdb:'+str(file)+':'+str(node.id)),'name':node.name,'group':' / '.join(names),'trackIds':list(dict.fromkeys(members.get(node.id,[]))),'kind':'playlist'})
+        lists.append({'id':identifier('pdb:'+str(file)+':'+str(node.id)),'name':node.name,'group':' / '.join(names),'trackIds':list(dict.fromkeys(members.get(node.id,[]))),'kind':'folder' if node.is_folder else 'playlist'})
     return tracks,lists,['DeviceSQL metadata and playlists imported. CDJ cue/beatgrid analysis is not imported.']
 
 

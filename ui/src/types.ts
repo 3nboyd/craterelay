@@ -177,12 +177,20 @@ export type PreviewSource = {
   message?: string;
 };
 export type Bridge = {
+  platform?: string;
+  onCommand?: (
+    callback: (command: "open" | "save" | "saveAs" | "export") => void,
+  ) => () => void;
+  filesFolder: () => Promise<void>;
+  revealFile: (file: string) => Promise<void>;
   artwork: (trackId: string) => Promise<string | null>;
   preferences: (preferences: Preferences) => Promise<Preferences>;
   preview: (trackId: string) => Promise<PreviewSource>;
   locateAudio: (trackId: string) => Promise<PreviewSource | null>;
   load: () => Promise<Library>;
-  save: (workspace: Workspace) => Promise<{ saved: boolean }>;
+  save: (
+    workspace: Workspace,
+  ) => Promise<{ saved: boolean; projectPath?: string; warning?: string }>;
   selectDatabase: () => Promise<string | null>;
   selectLists: () => Promise<string | null>;
   selectLibraryFolder: () => Promise<string | null>;
@@ -201,8 +209,9 @@ export type Bridge = {
   ) => Promise<{ saved: boolean; path?: string }>;
   saveProject: (
     workspace: Workspace,
+    saveAs?: boolean,
   ) => Promise<{ saved: boolean; path?: string }>;
-  openProject: () => Promise<Workspace | null>;
+  openProject: () => Promise<(Workspace & { projectPath?: string }) | null>;
   generate: (request: {
     workspace: Workspace;
     poolIds: string[];

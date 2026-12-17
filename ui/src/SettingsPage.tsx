@@ -8,6 +8,8 @@ import {
   Clock3,
 } from "lucide-react";
 import type { Brief, Preferences, Report } from "./types";
+import { HelpTip } from "./HelpTip";
+import "./ImportDialog.css";
 import { SegmentedControl } from "./SegmentedControl";
 export function SettingsPage({
   preferences,
@@ -97,11 +99,11 @@ export function SettingsPage({
             onChange({ ...preferences, playFraction: Number(value) })
           }
         />
-        <p>
-          Estimates and timed anchors use this share of each song. Actual timing
-          depends on your cue points and transitions. Full song duration is
-          shown separately.
-        </p>
+        <HelpTip label="How set time is estimated">
+          Estimated set time uses this share of each song. Your cue points and
+          transitions determine the actual time. Full song duration is shown
+          separately.
+        </HelpTip>
       </div>
       <div className="settings-section">
         <h2>
@@ -118,7 +120,6 @@ export function SettingsPage({
             }
           />
         </label>
-        <p>Read embedded artwork from your audio files. No online lookup.</p>
       </div>
       <div className="settings-section">
         <h2>
@@ -160,12 +161,12 @@ export function SettingsPage({
       </div>
       <details className="settings-section advanced-planning">
         <summary>Advanced planning options</summary>
-        <p>
-          Optional rules for this set. Anchors and locked positions remain in
-          the set builder.
-        </p>
+
         <label>
           Artist spacing (minutes)
+          <span className="hint">
+            Minimum time between starts of songs by the same artist. 0 = off.
+          </span>
           <input
             aria-label="Artist spacing"
             type="number"
@@ -183,21 +184,6 @@ export function SettingsPage({
             }
           />
         </label>
-        <div className="advanced-content">
-          <p className="setting-label">Explicit content</p>
-          <SegmentedControl
-            label="Explicit content policy"
-            value={brief.explicitPolicy}
-            options={[
-              { value: "Any / unknown allowed", label: "Any" },
-              { value: "Clean + unknown", label: "Clean + unknown" },
-              { value: "Clean only", label: "Clean only" },
-            ]}
-            onChange={(explicitPolicy) =>
-              onChangeBrief({ ...brief, explicitPolicy })
-            }
-          />
-        </div>
         <label className="settings-switch">
           <span>Assume controller key lock</span>
           <input
@@ -221,10 +207,10 @@ export function SettingsPage({
             }
           />
         </label>
-        <p>
-          Key shifts are controller suggestions. Previews and playlist exports
-          keep the original audio.
-        </p>
+        <HelpTip label="About key shifts">
+          Key shifts are suggestions for your controller. Previews and exports
+          use the original audio.
+        </HelpTip>
       </details>
       <div className="settings-section">
         <h2>
@@ -237,13 +223,18 @@ export function SettingsPage({
             : "No library imported"}
         </p>
         <button className="button" onClick={onImport}>
-          Import a library
+          Import database
         </button>
-        {report?.notes.map((note, i) => (
-          <p className="notice" key={i}>
-            {note}
-          </p>
-        ))}
+        {!!report?.notes.length && (
+          <details>
+            <summary>Import notes</summary>
+            {report.notes.map((note, i) => (
+              <p className="notice" key={i}>
+                {note}
+              </p>
+            ))}
+          </details>
+        )}
       </div>
     </section>
   );

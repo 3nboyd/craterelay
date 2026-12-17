@@ -1,0 +1,83 @@
+.source-tree {
+  min-width: 0;
+  padding: 3px 0 12px;
+}
+.source-tree [role="treeitem"] {
+  min-width: 0;
+  outline: none;
+}
+.source-tree [role="treeitem"]:focus-visible > .source-tree-row {
+  outline: 1px solid #b9d87e;
+  outline-offset: -1px;
+  border-radius: 5px;
+}
+.source-tree-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 1px;
+}
+.source-tree-row.active {
+  background: #2c3b29;
+  border-radius: 5px;
+}
+.source-tree .source-disclosure,
+.source-disclosure-space {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  color: #9bad91;
+  padding: 0;
+  background: transparent;
+}
+.source-tree .source-disclosure svg {
+  transition: transform 0.14s ease;
+}
+.source-tree .source-disclosure.expanded svg {
+  transform: rotate(90deg);
+}
+.source-tree .source-disclosure:hover {
+  color: #d7edab;
+}
+.source-tree .source-item.source-tree-label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 4px;
+  margin: 0;
+  border-radius: 4px;
+  font-size: 12px;
+  text-align: left;
+  background: transparent;
+}
+.source-tree .source-tree-label > svg {
+  flex: 0 0 14px;
+}
+.source-tree .source-tree-label > span {
+  min-width: 0;
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.source-tree .source-tree-label > small {
+  margin-left: auto;
+  flex: 0 0 auto;
+  font-size: 10px;
+  color: #91a286;
+}
+.source-tree .source-tree-label:hover {
+  background: #2c3930;
+}
+.source-tree .source-tree-label.active {
+  color: #d8efaf;
+}
+.source-tree-children {
+  margin-left: 12px;
+  padding-left: 4px;
+  border-left: 1px solid #34463a;
+}

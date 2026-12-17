@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { Database, FolderOpen, ArrowRight, Upload } from "lucide-react";
+import { Files, HardDrive, FolderOpen, ArrowRight, Upload } from "lucide-react";
 import { Modal } from "./Modal";
+import { HelpTip } from "./HelpTip";
+import "./ImportDialog.css";
 import type { Library } from "./types";
 export function ImportDialog({
   onClose,
   onImported,
-  hasLibrary,
   beforeImport,
 }: {
   onClose: () => void;
@@ -78,23 +79,26 @@ export function ImportDialog({
   }
   return (
     <Modal
-      title="Bring your library."
+      title="Database import"
       onClose={() => {
         if (!busy) onClose();
       }}
     >
       <div className="modal-body">
-        <p className="muted">
-          Choose a database file or scan a USB/library folder. Everything stays
-          local; the source is only read.
-        </p>
+        <div className="import-heading">
+          <span>Choose a file or find a database on a drive.</span>
+          <HelpTip label="Supported database formats">
+            VirtualDJ XML or CSV, Serato database V2, Engine DJ m.db, and
+            Rekordbox XML or export.pdb. Database files are read-only.
+          </HelpTip>
+        </div>
         <button
           className="button full"
           onClick={scan}
           disabled={busy || !window.crate}
         >
-          <FolderOpen size={16} />
-          Find databases on a USB or folder
+          <HardDrive size={16} />
+          Find on drive or folder
         </button>
         {candidates.length > 0 && (
           <div
@@ -118,24 +122,25 @@ export function ImportDialog({
           </div>
         )}
         <button
-          className="file-drop"
+          className="database-file-picker"
           onClick={() => pick("file")}
           disabled={busy || !window.crate}
         >
-          <Database size={30} />
-          <strong>
-            {file ? file.split(/[\\/]/).pop() : "Choose library export"}
-          </strong>
+          <Files size={22} />
           <span>
-            VirtualDJ · Serato database V2 · Engine DJ m.db · Rekordbox XML /
-            export.pdb
+            {file ? file.split(/[\\/]/).pop() : "Choose database file"}
           </span>
+          <FolderOpen size={17} />
         </button>
         {file && <p className="filepath">{file}</p>}
         {/\.xml$/i.test(file) ? (
           <>
-            <div className="section-label">
-              VIRTUALDJ LISTS <span>OPTIONAL</span>
+            <div className="import-heading">
+              <span>Additional lists</span>
+              <HelpTip label="Additional XML playlists">
+                For VirtualDJ XML, choose the MyLists folder beside your
+                database. Rekordbox XML already contains its playlists.
+              </HelpTip>
             </div>
             <button
               className="button full"
@@ -146,24 +151,12 @@ export function ImportDialog({
               {lists ? "Change MyLists folder" : "Choose MyLists folder"}
             </button>
             {lists && <p className="filepath">{lists}</p>}
-            <p className="hint">
-              For VirtualDJ XML, optionally include the MyLists folder beside
-              the database. Rekordbox playlists are already included in its XML
-              export.
-            </p>
           </>
-        ) : (
-          <p className="hint">
-            For a simple VirtualDJ import, show Length, BPM, Key and File Path
-            columns, then use Browser Options → Export browser view → CSV. One
-            populated CSV is enough.
-          </p>
-        )}
+        ) : null}
         <details>
           <summary>Map a moved drive or Windows path</summary>
           <p className="hint">
-            Apply an explicit root mapping to database and list paths. Original
-            values are preserved.
+            Use this if your music has moved to another drive.
           </p>
           <label>
             Original root
@@ -182,12 +175,6 @@ export function ImportDialog({
             />
           </label>
         </details>
-        {hasLibrary && (
-          <p className="notice">
-            Your current database and set stay saved so you can switch back.
-            Save a project copy first if you want to keep the current set.
-          </p>
-        )}
         {!window.crate && (
           <p className="notice">File import is available in the desktop app.</p>
         )}
@@ -198,15 +185,16 @@ export function ImportDialog({
         )}
       </div>
       <footer>
-        <span className="hint">
-          Source databases and audio tags are read-only.
-        </span>
+        <HelpTip label="CSV import help">
+          Include song title, artist, BPM, key, duration, and file path columns.
+          In VirtualDJ, use Browser Options → Export browser view → CSV.
+        </HelpTip>
         <button
           className="button primary"
           disabled={!file || busy || Boolean(from) !== Boolean(to)}
           onClick={run}
         >
-          {busy ? "Reading library…" : "Import library"}
+          {busy ? "Reading library…" : "Import database"}
           {busy ? <Upload size={15} /> : <ArrowRight size={15} />}
         </button>
       </footer>

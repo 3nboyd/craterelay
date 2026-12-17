@@ -196,7 +196,17 @@ class Catalog:
                         key=mapped_path(n.get('path') or n.get('FilePath') or '',mappings)
                         if key in index: ids.append(index[key])
                         else: unresolved+=1
-                    lists.append({'id':identifier('vdj:'+str(f)), 'name':f.stem,'group':str(f.parent.relative_to(folder)).replace('.subfolders',''),'trackIds':list(dict.fromkeys(ids)),'kind':'playlist'})
+                    lists.append({'id':identifier('vdj:'+str(f)), 'name':f.stem,'group':' / '.join(part.removesuffix('.subfolders') for part in f.parent.relative_to(folder).parts if part!='.'),'trackIds':list(dict.fromkeys(ids)),'kind':'playlist'})
+                directories=[]
+                for directory in folder.rglob('*.subfolders'):
+                    if directory.is_dir():directories.append(directory)
+                    if len(directories)>5000:raise ValueError('Lists folder contains more than 5,000 list folders.')
+                for directory in sorted(directories):
+                    parts=directory.relative_to(folder).parts
+                    lists.append({'id':identifier('vdj-folder:'+str(directory)),
+                                  'name':parts[-1].removesuffix('.subfolders'),
+                                  'group':' / '.join(part.removesuffix('.subfolders') for part in parts[:-1]),
+                                  'trackIds':[],'kind':'folder'})
                 if unresolved: notes.append(f'{unresolved} list references did not match database paths. Check the path mapping; no title-based matches were guessed.')
             else: notes.append('No companion lists folder selected. Database tracks and folder groups are available; VirtualDJ MyLists can be added by reimporting with the folder.')
         elif root.tag == 'DJ_PLAYLISTS': tracks,lists=parse_rekordbox(root,mappings)
@@ -368,7 +378,7 @@ class Catalog:
             import xml.etree.ElementTree as Writer
             from urllib.parse import quote
             root=Writer.Element('DJ_PLAYLISTS',{'Version':'1.0.0'})
-            Writer.SubElement(root,'PRODUCT',{'Name':'Crate Relay','Version':'0.7.0','Company':'Crate Relay contributors'})
+            Writer.SubElement(root,'PRODUCT',{'Name':'Crate Relay','Version':'0.8.0','Company':'Crate Relay contributors'})
             collection=Writer.SubElement(root,'COLLECTION',{'Entries':str(len(entries))})
             playlists=Writer.SubElement(root,'PLAYLISTS');folder=Writer.SubElement(playlists,'NODE',{'Type':'0','Name':'ROOT','Count':'1'})
             playlist=Writer.SubElement(folder,'NODE',{'Type':'1','Name':workspace['name'],'KeyType':'0','Entries':str(len(entries))})

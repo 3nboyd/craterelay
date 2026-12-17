@@ -84,7 +84,7 @@ let app;
     const dialog = page.getByRole("dialog");
     await dialog
       .getByRole("button", {
-        name: "Find databases on a USB or folder",
+        name: "Find on drive or folder",
         exact: true,
       })
       .click();
@@ -98,7 +98,7 @@ let app;
       .getByRole("button", { name, exact: true })
       .click();
     await dialog
-      .getByRole("button", { name: "Import library", exact: true })
+      .getByRole("button", { name: "Import database", exact: true })
       .click();
     await expect(dialog).toHaveCount(0);
     await expect(page.getByText(/^Auto saved at /)).toBeVisible();

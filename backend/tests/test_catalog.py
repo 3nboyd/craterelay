@@ -149,5 +149,23 @@ class CatalogTests(unittest.TestCase):
     with self.assertRaises(ValueError):self.catalog.save_preferences({**defaults,key:bad})
     self.assertEqual(self.catalog.get_preferences(),defaults)
 
+ def test_virtualdj_groups_preserve_nested_folders_without_fake_root(self):
+  folder=self.root/'MyLists';folder.mkdir()
+  nested=folder/'House.subfolders'/'Late.subfolders';nested.mkdir(parents=True)
+  literal=folder/'Archive.subfolders.notes';literal.mkdir()
+  content='<VirtualFolder><song path="D:/USB/Unknown.mp3"/></VirtualFolder>'
+  for file in [folder/'Root.vdjfolder',nested/'Afterhours.vdjfolder',literal/'Old.vdjfolder']:
+   file.write_text(content)
+  data=self.catalog.import_library(str(self.file),str(folder))
+  groups={c['name']:c['group'] for c in data['collections'] if c['kind']=='playlist'}
+  self.assertEqual(groups,{'Root':'','Afterhours':'House / Late','Old':'Archive.subfolders.notes'})
+
+ def test_virtualdj_empty_subfolder_is_preserved_as_folder(self):
+  folder=self.root/'MyLists';(folder/'House.subfolders'/'Empty.subfolders').mkdir(parents=True)
+  (folder/'House.vdjfolder').write_text('<VirtualFolder><song path="D:/USB/Unknown.mp3"/></VirtualFolder>')
+  data=self.catalog.import_library(str(self.file),str(folder))
+  self.assertEqual([(c['name'],c['group'],c['trackIds']) for c in data['collections'] if c['kind']=='folder'],
+                   [('House','',[]),('Empty','House',[])])
+
 
 if __name__=='__main__':unittest.main()

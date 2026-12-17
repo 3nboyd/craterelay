@@ -8,6 +8,7 @@ import {
   Pause,
   Pin,
   Play,
+  Trash2,
 } from "lucide-react";
 import { createPortal } from "react-dom";
 import type { Anchor, Entry, Track } from "./types";
@@ -17,6 +18,7 @@ import { Modal } from "./Modal";
 import { SegmentedControl } from "./SegmentedControl";
 import { KeyBadge } from "./KeyBadge";
 import type { KeyNotation } from "./keys";
+import { keyInterval } from "./keys";
 import { canReorderEntries, reorderEntries, reorderError } from "./dragging";
 
 export type SetBulkAction =
@@ -304,7 +306,7 @@ export function SetGraph({
         onDragOver={previewDrag}
         onDrop={(event) => dropGraph(event)}
       >
-        <div className="set-graph" style={{ width }}>
+        <div className={`set-graph ${dragIds.length ? "drag-preview" : ""}`} style={{ width }}>
           <svg
             className="graph-lines"
             width={width}
@@ -314,14 +316,50 @@ export function SetGraph({
             {nodes.slice(0, -1).map((node, index) => {
               if (node.entry.breakAfter) return null;
               const next = nodes[index + 1];
+              const interval = keyInterval(
+                node.entry.performanceKey || node.track?.key,
+                next.entry.performanceKey || next.track?.key,
+              );
+              const intervalX = (node.x + cardWidth + next.x) / 2;
+              const intervalY = (node.y + next.y) / 2 + 83;
               return (
-                <path
-                  key={node.entry.trackId}
-                  d={`M ${node.x + cardWidth} ${node.y + 83} C ${node.x + cardWidth + 15} ${node.y + 83}, ${next.x - 15} ${next.y + 83}, ${next.x} ${next.y + 83}`}
-                  fill="none"
-                  stroke={node.entry.transitionLocked ? "#caf574" : "#536858"}
-                  strokeWidth={node.entry.transitionLocked ? 3 : 2}
-                />
+                <g key={node.entry.trackId}>
+                  <path
+                    d={`M ${node.x + cardWidth} ${node.y + 83} C ${node.x + cardWidth + 15} ${node.y + 83}, ${next.x - 15} ${next.y + 83}, ${next.x} ${next.y + 83}`}
+                    fill="none"
+                    stroke={node.entry.transitionLocked ? "#caf574" : "#536858"}
+                    strokeWidth={node.entry.transitionLocked ? 3 : 2}
+                  />
+                  <g
+                    className="transition-interval"
+                    data-interval={interval.label}
+                    role="img"
+                    aria-label={interval.description}
+                    pointerEvents="auto"
+                  >
+                    <title>{interval.description}</title>
+                    <rect
+                      x={intervalX - 14}
+                      y={intervalY - 9}
+                      width="28"
+                      height="18"
+                      rx="5"
+                      fill="#18231f"
+                      stroke="#536449"
+                    />
+                    <text
+                      x={intervalX}
+                      y={intervalY + 3}
+                      textAnchor="middle"
+                      fontSize="10"
+                      fontWeight="500"
+                      fill="#c5d6b8"
+                      pointerEvents="none"
+                    >
+                      {interval.label}
+                    </text>
+                  </g>
+                </g>
               );
             })}
           </svg>
@@ -450,6 +488,17 @@ export function SetGraph({
                         : elapsed[index],
                     )}
                   </span>
+                  <button
+                    className="icon graph-remove"
+                    aria-label={`Remove ${track.title} from set`}
+                    title="Remove from set"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onRemove(entry.trackId);
+                    }}
+                  >
+                    <Trash2 size={13} />
+                  </button>
                   <button
                     className="icon track-options-trigger"
                     aria-label={`More options for ${track.title}`}

@@ -7,6 +7,7 @@ const {
   protocol,
   nativeTheme,
   nativeImage,
+  shell,
 } = require("electron");
 const { spawn } = require("node:child_process");
 const { createInterface } = require("node:readline");
@@ -22,6 +23,9 @@ const { audioResponse, resolveMedia } = require("./audio.cjs");
 const { randomUUID } = require("node:crypto");
 const mediaTokens = new Map();
 const artworkCache = new Map();
+const { ProjectFiles, filename: projectFilename } = require("./projects.cjs");
+let projectFiles;
+const writtenFiles = new Set();
 protocol.registerSchemesAsPrivileged([
   {
     scheme: "crate-audio",
@@ -202,7 +206,27 @@ function register() {
     artworkCache.set(media.path, result);
     return result;
   });
-  handle("save", (workspace) => request("save", { workspace }));
+  handle("save", async (workspace) => {
+    const result = await request("save", { workspace });
+    const data = await request("context");
+    try {
+      const file = await projectFiles.save(data.activeLibraryId, workspace, {
+        automatic: true,
+      });
+      return { ...result, projectPath: file.path };
+    } catch (error) {
+      if (data.activeLibraryId) {
+        delete projectFiles.bindings[data.activeLibraryId];
+        await projectFiles.persistBindings();
+      }
+      return { ...result, warning: error.message };
+    }
+  });
+  handle("filesFolder", () => shell.openPath(projectFiles.root));
+  handle("revealFile", (file) => {
+    if (!writtenFiles.has(file)) throw new Error("File is not an app output.");
+    shell.showItemInFolder(file);
+  });
   handle("generate", (args) => request("generate", args));
   handle("selectDatabase", async () => {
     const result = await dialog.showOpenDialog(window, {
@@ -265,25 +289,48 @@ function register() {
     const extension = format === "rekordbox" ? "xml" : format;
     const result = await dialog.showSaveDialog(window, {
       title: "Export a new playlist",
-      defaultPath: `${workspace.name.replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 80) || "My set"}.${extension}`,
+      defaultPath: path.join(
+        projectFiles.root,
+        "Exports",
+        `${projectFilename(workspace.name)}.${extension}`,
+      ),
       filters: [{ name: format.toUpperCase(), extensions: [extension] }],
     });
     if (result.canceled) return { saved: false };
-    return writeNew(result.filePath, content);
+    const saved = await writeNew(result.filePath, content);
+    writtenFiles.add(saved.path);
+    return saved;
   });
-  handle("saveProject", async (workspace) => {
+  handle("saveProject", async ({ workspace, saveAs = false }) => {
     await request("validate", { workspace });
-    const result = await dialog.showSaveDialog(window, {
-      title: "Save a project copy",
-      defaultPath: "My set.craterelay.json",
-      filters: [{ name: "Crate Relay project", extensions: ["json"] }],
+    const data = await request("context");
+    let file;
+    if (saveAs) {
+      const result = await dialog.showSaveDialog(window, {
+        title: "Save project as",
+        defaultPath: path.join(
+          projectFiles.root,
+          "Projects",
+          projectFilename(workspace.name) + ".craterelay.json",
+        ),
+        filters: [{ name: "Crate Relay project", extensions: ["json"] }],
+        properties: ["createDirectory", "showOverwriteConfirmation"],
+      });
+      if (result.canceled) return { saved: false };
+      file = result.filePath;
+    }
+    const saved = await projectFiles.save(data.activeLibraryId, workspace, {
+      file,
+      saveAs,
     });
-    if (result.canceled) return { saved: false };
-    return writeNew(result.filePath, JSON.stringify(workspace, null, 2) + "\n");
+    writtenFiles.add(saved.path);
+    app.addRecentDocument(saved.path);
+    return saved;
   });
   handle("openProject", async () => {
     const result = await dialog.showOpenDialog(window, {
       title: "Open a Crate Relay project",
+      defaultPath: path.join(projectFiles.root, "Projects"),
       properties: ["openFile"],
       filters: [{ name: "Crate Relay project", extensions: ["json"] }],
     });
@@ -292,7 +339,13 @@ function register() {
     const stat = await fs.stat(file);
     if (stat.size > 4 * 1024 * 1024) throw new Error("Project exceeds 4 MB.");
     const workspace = JSON.parse(await fs.readFile(file, "utf8"));
-    return request("validate", { workspace });
+    const validated = await request("validate", { workspace });
+    const data = await request("context");
+    if (!data.activeLibraryId)
+      throw new Error("Import a database before opening a project.");
+    await projectFiles.bind(data.activeLibraryId, file);
+    app.addRecentDocument(file);
+    return { ...validated, projectPath: file };
   });
 }
 function createWindow() {
@@ -318,13 +371,65 @@ function createWindow() {
     window.loadURL(process.env.CRATE_DEV_URL);
   else window.loadFile(path.join(root, "dist/index.html"));
 }
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   nativeTheme.themeSource = "dark";
   startCore();
+  const filesRoot = process.env.CRATE_USER_DATA
+    ? path.join(app.getPath("userData"), "Files")
+    : path.join(app.getPath("documents"), "Crate Relay");
+  try {
+    projectFiles = await new ProjectFiles(
+      filesRoot,
+      path.join(app.getPath("userData"), "project-files.json"),
+    ).init();
+  } catch (error) {
+    console.warn("Using app storage for project files:", error.message);
+    projectFiles = await new ProjectFiles(
+      path.join(app.getPath("userData"), "Files"),
+      path.join(app.getPath("userData"), "project-files.json"),
+    ).init();
+  }
   register();
+  const command = (name) => () =>
+    window?.webContents.send("crate:command", name);
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      { role: "appMenu" },
+      ...(process.platform === "darwin" ? [{ role: "appMenu" }] : []),
+      {
+        label: "File",
+        submenu: [
+          {
+            id: "open-project",
+            label: "Open…",
+            accelerator: "CmdOrCtrl+O",
+            click: command("open"),
+          },
+          {
+            id: "save-project",
+            label: "Save",
+            accelerator: "CmdOrCtrl+S",
+            click: command("save"),
+          },
+          {
+            id: "save-project-as",
+            label: "Save As…",
+            accelerator: "CmdOrCtrl+Shift+S",
+            click: command("saveAs"),
+          },
+          { type: "separator" },
+          {
+            label: "Export…",
+            accelerator: "CmdOrCtrl+E",
+            click: command("export"),
+          },
+          {
+            label: "Show Crate Relay Folder",
+            click: () => shell.openPath(projectFiles.root),
+          },
+          { type: "separator" },
+          process.platform === "darwin" ? { role: "close" } : { role: "quit" },
+        ],
+      },
       { role: "editMenu" },
       { role: "viewMenu" },
       { role: "windowMenu" },

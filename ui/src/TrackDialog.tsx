@@ -84,7 +84,6 @@ export function TrackDialog({
               </span>
             ))}
         </div>
-        <p className="hint">Saved cue positions.</p>
         <div className="cue-list">
           {cues.map((c, i) => (
             <div key={i}>
@@ -101,17 +100,15 @@ export function TrackDialog({
           )}
         </div>
         <details>
-          <summary>Source & provenance</summary>
+          <summary>File details</summary>
           <p className="hint">Current path</p>
           <p className="filepath">{track.path}</p>
           <p className="hint">Original path</p>
           <p className="filepath">{track.originalPath}</p>
-          <p className="hint">Explicitness is unknown.</p>
           <pre>{JSON.stringify(track.raw, null, 2)}</pre>
         </details>
       </div>
       <footer>
-        <span className="hint">{track.genre || "No genre tag"}</span>
         <button className="button primary" onClick={onAdd}>
           Add to set
         </button>

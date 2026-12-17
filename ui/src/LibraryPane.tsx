@@ -39,6 +39,7 @@ export type LibraryPaneProps = {
   onMetadataFilterChange: (value: string) => void;
   onViewChange?: (view: LibraryView) => void;
   hideSearch?: boolean;
+  hideHeading?: boolean;
   onSourceDrop?: (source: string) => void;
   tabs?: ReactNode;
   toolbar?: ReactNode;
@@ -81,6 +82,7 @@ export function LibraryPane({
   onMetadataFilterChange,
   onViewChange,
   hideSearch = false,
+  hideHeading = false,
   onSourceDrop,
   tabs,
   toolbar,
@@ -178,17 +180,19 @@ export function LibraryPane({
         if (source) onSourceDrop(source);
       }}
     >
-      <header className="library-pane-header">
-        <h2>{title}</h2>
-        <div className="library-pane-toolbar">
-          {toolbar}
-          {onImport && (
-            <button className="button" onClick={onImport}>
-              Import
-            </button>
-          )}
-        </div>
-      </header>
+      {!hideHeading && (
+        <header className="library-pane-header">
+          <h2>{title}</h2>
+          <div className="library-pane-toolbar">
+            {toolbar}
+            {onImport && (
+              <button className="button" onClick={onImport}>
+                Import
+              </button>
+            )}
+          </div>
+        </header>
+      )}
       <div
         className={`library-pane-tools ${hideSearch ? "without-search" : ""}`}
       >

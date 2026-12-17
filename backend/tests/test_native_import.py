@@ -130,4 +130,32 @@ class NativeTests(unittest.TestCase):
         file=make_pdb(self.root/'drive');data=bytearray(file.read_bytes());struct.pack_into('<I',data,28+12,99);struct.pack_into('<I',data,4096+12,1);file.write_bytes(data)
         with self.assertRaisesRegex(ValueError,'Cyclic'):self.catalog.import_library(str(file))
 
+    def test_engine_parent_folder_and_named_playlist_are_distinct_records(self):
+        file=make_engine(self.root/'drive');db=sqlite3.connect(file)
+        db.execute('UPDATE Playlist SET parentListId=2 WHERE id=1')
+        db.executemany('INSERT INTO Playlist VALUES(?,?,?)',[(0,'',0),(2,'House',0),(3,'Night',2),(4,'Deep',1)])
+        db.commit();db.close()
+        before=file.read_bytes();data=self.catalog.import_library(str(file))
+        by_name={c['name']:c for c in data['collections']}
+        self.assertNotIn('Untitled',by_name)
+        self.assertEqual(by_name['House']['kind'],'folder')
+        self.assertEqual(by_name['House']['trackIds'],[])
+        self.assertEqual(by_name['Warmup']['kind'],'playlist')
+        self.assertEqual(by_name['Warmup']['group'],'House')
+        self.assertEqual(by_name['Deep']['group'],'House / Warmup')
+        self.assertEqual(file.read_bytes(),before)
+
+    def test_pdb_empty_folder_record_is_retained(self):
+        file=make_pdb(self.root/'drive');data=bytearray(file.read_bytes())
+        # The sixth data page is PlaylistTree: set its is_folder flag.
+        struct.pack_into('<I',data,4096*6+40+16,1)
+        # Its entry now references an absent track, leaving the folder empty.
+        struct.pack_into('<I',data,4096*7+40+4,999)
+        file.write_bytes(data);before=file.read_bytes()
+        imported=self.catalog.import_library(str(file))
+        self.assertEqual(imported['collections'][0]['kind'],'folder')
+        self.assertEqual(imported['collections'][0]['name'],'USB set')
+        self.assertEqual(imported['collections'][0]['trackIds'],[])
+        self.assertEqual(file.read_bytes(),before)
+
 if __name__=='__main__':unittest.main()
