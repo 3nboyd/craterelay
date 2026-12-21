@@ -118,8 +118,36 @@ function handle(channel, fn) {
     return fn(...args);
   });
 }
-async function writeNew(filePath, content) {
-  await fs.writeFile(filePath, content, { encoding: "utf8", flag: "wx" });
+async function writeNew(filePath, content, encoding, protectedRoots) {
+  const directory = await fs.realpath(path.dirname(filePath));
+  const destinationDevice = (await fs.stat(directory)).dev;
+  for (const root of protectedRoots) {
+    const source = await fs.stat(root).catch((error) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (!source) continue;
+    const realRoot = await fs.realpath(root);
+    const isMountedSource =
+      realRoot !== path.parse(realRoot).root &&
+      source.dev !== (await fs.stat(path.dirname(root))).dev;
+    const relative = path.relative(realRoot, directory);
+    if (
+      (isMountedSource && source.dev === destinationDevice) ||
+      !relative ||
+      (!relative.startsWith(".." + path.sep) &&
+        relative !== ".." &&
+        !path.isAbsolute(relative))
+    ) {
+      throw new Error(
+        "Choose an export location outside the imported source drive.",
+      );
+    }
+  }
+  await fs.writeFile(path.join(directory, path.basename(filePath)), content, {
+    encoding,
+    flag: "wx",
+  });
   return { saved: true, path: filePath };
 }
 async function preparePreview(trackId) {
@@ -235,7 +263,7 @@ function register() {
       filters: [
         {
           name: "DJ databases and exports",
-          extensions: ["xml", "csv", "tsv", "db", "pdb", "*"],
+          extensions: ["xml", "csv", "tsv", "db", "sqlite", "pdb", "*"],
         },
       ],
     });
@@ -280,24 +308,52 @@ function register() {
       (options.listsPath && !chosenFolders.has(options.listsPath))
     )
       throw new Error("Choose the source using the file picker.");
-    return request("import", options);
+    const { filePath, listsPath, pathMappings, sourceLabel } = options;
+    return request("import", {
+      filePath,
+      listsPath,
+      pathMappings,
+      sourceLabel,
+    });
   });
-  handle("export", async ({ workspace, format }) => {
-    if (!["txt", "m3u8", "vdjfolder", "json", "rekordbox"].includes(format))
+  handle("export", async ({ workspace, format, collectionId }) => {
+    if (
+      ![
+        "txt",
+        "csv",
+        "m3u8",
+        "vdjfolder",
+        "crate",
+        "json",
+        "rekordbox",
+      ].includes(format)
+    )
       throw new Error("Unsupported format.");
-    const { content } = await request("export", { workspace, format });
+    const { name, content, encoding, protectedRoots } = await request(
+      "export",
+      {
+        workspace,
+        format,
+        collectionId,
+      },
+    );
     const extension = format === "rekordbox" ? "xml" : format;
     const result = await dialog.showSaveDialog(window, {
       title: "Export a new playlist",
       defaultPath: path.join(
         projectFiles.root,
         "Exports",
-        `${projectFilename(workspace.name)}.${extension}`,
+        `${projectFilename(name)}.${extension}`,
       ),
       filters: [{ name: format.toUpperCase(), extensions: [extension] }],
     });
     if (result.canceled) return { saved: false };
-    const saved = await writeNew(result.filePath, content);
+    const saved = await writeNew(
+      result.filePath,
+      content,
+      encoding,
+      protectedRoots,
+    );
     writtenFiles.add(saved.path);
     return saved;
   });

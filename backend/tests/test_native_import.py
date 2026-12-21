@@ -123,6 +123,93 @@ class NativeTests(unittest.TestCase):
     def test_discovery_only_reports_known_files(self):
         root=self.root/'drive';make_serato(root);make_engine(root);make_pdb(root)
         candidates=discover(root);self.assertEqual({c['format'] for c in candidates},{'Serato','Engine DJ','Rekordbox USB'})
+    def test_engine_playlist_uses_database_and_origin_track_identity(self):
+        file = make_engine(self.root / 'drive')
+        with sqlite3.connect(file) as db:
+            db.executescript("""
+                ALTER TABLE Track ADD COLUMN originDatabaseUuid TEXT;
+                ALTER TABLE Track ADD COLUMN originTrackId INTEGER;
+                ALTER TABLE PlaylistEntity ADD COLUMN databaseUuid TEXT;
+                CREATE TABLE Information(uuid TEXT);
+                INSERT INTO Information VALUES('local');
+                UPDATE Track SET originDatabaseUuid='foreign',originTrackId=12 WHERE id=1;
+                UPDATE PlaylistEntity SET trackId=12,databaseUuid='foreign' WHERE id=11;
+                UPDATE PlaylistEntity SET databaseUuid='local' WHERE id=10;
+                INSERT INTO PlaylistEntity VALUES(12,1,2,11,'unrelated');
+            """)
+        result = self.catalog.import_library(str(file))
+        self.assertEqual(result['collections'][0]['trackIds'], [result['tracks'][0]['id']])
+        self.assertTrue(any('1 external or missing' in note for note in result['report']['notes']))
+
+    def test_serato_4_location_database_resolves_ordered_crates(self):
+        drive = self.root / 'new-drive'
+        file = drive / '_Serato_' / 'Library' / 'location.sqlite'
+        file.parent.mkdir(parents=True)
+        with sqlite3.connect(file) as db:
+            db.executescript("""
+                CREATE TABLE asset(id, file_name, portable_id, name, artist, album, genre,
+                                   bpm, key, length_sec, length_ms, rating, dj_play_count);
+                INSERT INTO asset VALUES
+                  (1,'First.mp3','Music/First.mp3','First','Fake','','House',124,'Am',240,240500,0.5,3),
+                  (2,'Second.mp3','Music/Second.mp3','Second','Fake','','House',125,'Am',240,NULL,0.5,0);
+                CREATE TABLE container(id, parent_id, name, type, list_order);
+                INSERT INTO container VALUES (1,NULL,'Root',0,0),(2,1,'Warmup',1,0);
+                CREATE TABLE space_asset(id, asset_id);
+                INSERT INTO space_asset VALUES (21,1),(22,2);
+                CREATE TABLE container_asset(id, container_id, space_asset_id, list_order);
+                INSERT INTO container_asset VALUES (45,2,21,1),(46,2,22,0);
+            """)
+        self.assertEqual(discover(drive)[0]['format'], 'Serato 4')
+        before = file.read_bytes()
+        result = self.catalog.import_library(str(file))
+        songs = result['tracks']
+        self.assertEqual(songs[0]['path'], (drive.resolve() / 'Music/First.mp3').as_posix())
+        self.assertEqual(songs[0]['duration'], 240.5)
+        self.assertEqual(songs[0]['playCount'], 3)
+        self.assertEqual(result['collections'][0]['trackIds'], [songs[1]['id'], songs[0]['id']])
+        self.assertEqual(Path(result['report']['snapshotPath']).read_bytes(), before)
+        self.assertEqual(file.read_bytes(), before)
+
+    def test_snapshot_preserves_media_roots_and_survives_disconnection(self):
+        drive = self.root / 'drive'
+        source = make_serato(drive)
+        originals = {item.relative_to(source.parent): item.read_bytes()
+                     for item in source.parent.rglob('*') if item.is_file()}
+        mounted_root = self.root / 'Music USB'
+        result = self.catalog.import_library(
+            str(source), sourceLabel='Imported USB', relativeMediaRoot=str(mounted_root),
+        )
+        snapshot = Path(result['report']['snapshotPath'])
+        self.assertEqual(snapshot.parent.name, '_Serato_')
+        self.assertEqual(result['libraries'][0]['name'], 'Imported USB')
+        self.assertEqual(result['tracks'][0]['path'], (mounted_root / 'Music/1.mp3').as_posix())
+        for relative, content in originals.items():
+            self.assertEqual((snapshot.parent / relative).read_bytes(), content)
+            self.assertEqual((source.parent / relative).read_bytes(), content)
+        drive.rename(self.root / 'unmounted')
+        other = make_pdb(self.root / 'other')
+        self.catalog.import_library(str(other))
+        self.catalog.db.close()
+        self.catalog = Catalog(self.root / 'app/catalog.sqlite')
+        restored = self.catalog.switch_library(result['activeLibraryId'])
+        self.assertEqual(restored['tracks'], result['tracks'])
+        self.assertEqual(restored['collections'], result['collections'])
+
+    def test_discovers_virtualdj_root_database_and_copies_companion_lists(self):
+        drive = self.root / 'drive'
+        source = drive / 'database.xml'
+        playlist = drive / 'MyLists' / 'Sets.subfolders' / 'Warmup.vdjfolder'
+        playlist.parent.mkdir(parents=True)
+        source.write_text('<VirtualDJ_Database><Song FilePath="D:/a.mp3"/></VirtualDJ_Database>')
+        playlist.write_text('<VirtualFolder><song path="D:/a.mp3"/></VirtualFolder>')
+        self.assertEqual(discover(drive)[0]['path'], str(source.resolve()))
+        result = self.catalog.import_library(str(source))
+        snapshot = Path(result['report']['snapshotPath'])
+        self.assertEqual(snapshot.read_bytes(), source.read_bytes())
+        self.assertEqual((snapshot.parent / playlist.relative_to(drive)).read_bytes(), playlist.read_bytes())
+        warmup = next(c for c in result['collections'] if c['kind'] == 'playlist')
+        self.assertEqual((warmup['group'], warmup['trackIds']), ('Sets', [result['tracks'][0]['id']]))
+
     def test_rekordbox_export_round_trip_is_new_xml(self):
         result=self.catalog.import_library(str(make_serato(self.root/'drive')));draft=workspace(result);draft['name']='A & B set';content=self.catalog.export_content(draft,'rekordbox')
         tracks,lists=parse_rekordbox(ET.fromstring(content),[]);self.assertEqual(tracks[0]['bpm'],121);self.assertEqual(tracks[0]['key'],'Am');self.assertEqual(lists[0]['name'],'A & B set');self.assertEqual(tracks[0]['path'],result['tracks'][0]['path'])

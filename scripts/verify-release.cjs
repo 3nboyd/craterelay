@@ -679,6 +679,11 @@ let app;
     }
   }, base);
   await page.getByRole("button", { name: "Export set", exact: true }).click();
+  await page.getByRole("radio", { name: /Rekordbox \/ CDJ handoff/ }).check();
+  await page.screenshot({
+    path: path.join(base, "playlist-export.png"),
+    animations: "disabled",
+  });
   await page.getByRole("radio", { name: /Numbered text list/ }).check();
   await page.getByRole("button", { name: "Export text", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Exported");

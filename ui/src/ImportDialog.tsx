@@ -17,18 +17,24 @@ export function ImportDialog({
   const [candidates, setCandidates] = useState<
     { name: string; path: string; format: string }[]
   >([]);
+  const [sourceLabel, setSourceLabel] = useState("");
+  const [suggestedName, setSuggestedName] = useState("");
   async function scan() {
     try {
       const folder = await window.crate?.selectLibraryFolder();
       if (!folder) return;
       const found = await window.crate!.discoverLibraries(folder);
       setCandidates(found);
-      if (!found.length)
+      if (!found.length) {
+        setFile("");
+        setLists("");
+        setSuggestedName("");
         setError(
           "No supported databases found in that folder. You can still choose an XML or CSV export.",
         );
-      else {
+      } else {
         setError("");
+        setSuggestedName(folder.split(/[\\/]/).filter(Boolean).at(-1) || "");
         setFile(found[0].path);
         setLists("");
       }
@@ -52,6 +58,8 @@ export function ImportDialog({
         if (kind === "file") {
           setFile(v);
           setLists("");
+          setSuggestedName("");
+          setCandidates([]);
         } else setLists(v);
       }
     } catch (e) {
@@ -66,6 +74,7 @@ export function ImportDialog({
       await beforeImport?.();
       const result = await window.crate.importLibrary({
         filePath: file,
+        sourceLabel: sourceLabel.trim() || suggestedName || undefined,
         listsPath: /\.xml$/i.test(file) ? lists || undefined : undefined,
         pathMappings: from && to ? [{ from, to }] : [],
       });
@@ -88,8 +97,10 @@ export function ImportDialog({
         <div className="import-heading">
           <span>Choose a file or find a database on a drive.</span>
           <HelpTip label="Supported database formats">
-            VirtualDJ XML or CSV, Serato database V2, Engine DJ m.db, and
-            Rekordbox XML or export.pdb. Database files are read-only.
+            VirtualDJ XML or CSV, Serato location.sqlite or database V2, Engine
+            DJ m.db, and Rekordbox XML or USB export.pdb. Crate Relay keeps a
+            local copy of the database and supported lists. Audio stays at its
+            original paths.
           </HelpTip>
         </div>
         <button
@@ -111,6 +122,7 @@ export function ImportDialog({
                 key={candidate.path}
                 className={`button ${file === candidate.path ? "primary" : ""}`}
                 aria-pressed={file === candidate.path}
+                disabled={busy}
                 onClick={() => {
                   setFile(candidate.path);
                   setLists("");
@@ -132,14 +144,28 @@ export function ImportDialog({
           </span>
           <FolderOpen size={17} />
         </button>
-        {file && <p className="filepath">{file}</p>}
+        {file && (
+          <>
+            <p className="filepath">{file}</p>
+            <label>
+              Library name
+              <input
+                maxLength={100}
+                value={sourceLabel}
+                placeholder={suggestedName || file.split(/[\\/]/).pop()}
+                onChange={(e) => setSourceLabel(e.target.value)}
+                disabled={busy}
+              />
+            </label>
+          </>
+        )}
         {/\.xml$/i.test(file) ? (
           <>
             <div className="import-heading">
               <span>Additional lists</span>
               <HelpTip label="Additional XML playlists">
-                For VirtualDJ XML, choose the MyLists folder beside your
-                database. Rekordbox XML already contains its playlists.
+                Crate Relay finds VirtualDJ MyLists next to database.xml. Choose
+                a folder here if the lists are stored elsewhere.
               </HelpTip>
             </div>
             <button
@@ -194,7 +220,7 @@ export function ImportDialog({
           disabled={!file || busy || Boolean(from) !== Boolean(to)}
           onClick={run}
         >
-          {busy ? "Reading library…" : "Import database"}
+          {busy ? "Copying and importing…" : "Import database"}
           {busy ? <Upload size={15} /> : <ArrowRight size={15} />}
         </button>
       </footer>

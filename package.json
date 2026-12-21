@@ -1,6 +1,6 @@
 {
   "name": "crate-relay",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "description": "Local DJ set planning workspace",
   "author": "Crate Relay contributors",

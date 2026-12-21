@@ -16,15 +16,15 @@ No accounts, uploads, subscriptions, or cloud processing. Crate Relay uses a loc
 - **Browse your crates.** Expand nested lists and folders, drag entire lists into a set, and choose Squares, Rows, or Double view. A resizable Sideview keeps another list or your running order nearby.
 - **See the musical details.** Switch between standard and color-coded Camelot keys, see interval labels between songs, and preview local audio.
 - **Estimate set length.** Choose quick mixes, 50%, 75%, or full songs to see an estimated set time alongside the full-track duration.
-- **Save and export.** Autosave your workspace, use Save/Save As with keyboard shortcuts, and export text, M3U8, VirtualDJ lists, Rekordbox XML, or a Crate Relay project.
+- **Save and export.** Autosave your workspace or save a Crate Relay project. Export the running order or a library playlist as text, CSV, M3U8, a VirtualDJ list, a Serato crate, or Rekordbox XML.
 
 Generate arranges up to 100 selected tracks while respecting your constraints. Timing is an estimate; act breaks are planning cues. Crate Relay does not render a mixed audio set.
 
-[Settings](docs/screenshots/settings.png) · [Database import](docs/screenshots/database-import.png) · [Song options](docs/screenshots/song-options.png)
+[Settings](docs/screenshots/settings.png) · [Database import](docs/screenshots/database-import.png) · [Switch libraries](docs/screenshots/database-switcher.png) · [Playlist export](docs/screenshots/playlist-export.png)
 
 ## Your library stays yours
 
-**Read-only imports and backup protection:** Crate Relay reads source databases without editing them or your audio tags. Imported metadata is stored as separate local library snapshots, with each library keeping its own set. Reimporting retains the previous library copy.
+**Read-only imports and backup protection:** Crate Relay copies supported database files and their relevant playlist files into application storage before reading them. The sidebar switcher opens each library with its own set. Reimporting creates a separate copy. The track paths continue to reference your audio in its original location.
 
 Project files autosave after you first save or open them. Before updating a project file, Crate Relay keeps its previous version in `Recovery`; externally changed projects are protected from automatic overwrite. These are project backups and imported metadata snapshots, not full backups of your original DJ databases or music.
 
@@ -35,13 +35,13 @@ Projects and exports default to `Documents/Crate Relay`. Use the folder button t
 | Software  | Import                                           |
 | --------- | ------------------------------------------------ |
 | VirtualDJ | Browser CSV, database XML, and companion MyLists |
-| Serato    | Classic database V2 and Subcrates                |
+| Serato    | Serato 4 location database, or classic database V2 and Subcrates |
 | Engine DJ | Database2/m.db and playlists                     |
 | Rekordbox | XML and classic USB DeviceSQL export.pdb         |
 
 Use **Database import** to choose a file or scan a drive, then switch between imported libraries from the sidebar. For VirtualDJ CSV, include file path, duration, BPM, and key. Missing metadata stays visible.
 
-See [database support and format limits](docs/DATABASES.md). Rekordbox XML export is a handoff to Rekordbox; Crate Relay does not write native CDJ USB databases.
+See [database support and format limits](docs/DATABASES.md) and [the Pioneer USB workflow](docs/DATABASES.md#prepare-a-pioneer--alphatheta-usb). Use Rekordbox or VirtualDJ to prepare the writable destination USB.
 
 ## Run from source
 

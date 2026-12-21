@@ -26,6 +26,21 @@ class CatalogTests(unittest.TestCase):
  def test_companion_list_order_and_explicit_mapping(self):
   folder=self.root/'MyLists';folder.mkdir();(folder/'Party.vdjfolder').write_text('<VirtualFolder><song path="/Volumes/SANDISK/USB/Unknown.mp3"/><song path="/Volumes/SANDISK/USB/A &amp; B.mp3"/><song path="/Volumes/SANDISK/USB/Unknown.mp3"/></VirtualFolder>')
   result=self.catalog.import_library(str(self.file),str(folder),[{'from':'D:','to':'/Volumes/SANDISK'}]);ids=result['collections'][0]['trackIds'];self.assertEqual(ids,[result['tracks'][1]['id'],result['tracks'][0]['id']])
+ def test_explicit_virtualdj_order_and_protection_after_switch(self):
+  folder = self.root / 'MyLists'
+  folder.mkdir()
+  (folder / 'Party.vdjfolder').write_text(
+   '<VirtualFolder ordered="yes"><song path="D:/USB/A &amp; B.mp3" idx="1"/>'
+   '<song path="D:/USB/Unknown.mp3" idx="0"/></VirtualFolder>'
+  )
+  imported = self.load()
+  expected = [track['id'] for track in reversed(imported['tracks'])]
+  self.assertEqual(imported['collections'][0]['trackIds'], expected)
+  other = self.catalog.import_library(self.file)
+  result = self.catalog.export_content(
+   workspace([track['id'] for track in other['tracks']]), 'csv', metadata=True,
+  )
+  self.assertIn('/Volumes/SANDISK', result['protectedRoots'])
  def test_bad_import_keeps_library_and_workspace(self):
   data=self.load();w=workspace([t['id'] for t in data['tracks']]);self.catalog.save_workspace(w);self.file.write_text('<Bad/>')
   with self.assertRaises(ValueError):self.load()
@@ -43,6 +58,39 @@ class CatalogTests(unittest.TestCase):
   target=self.root/'new.m3u8';write_new_file(target,m3u)
   with self.assertRaises(FileExistsError):write_new_file(target,'replace')
   self.assertEqual(target.read_text(),m3u)
+ def test_saved_list_export_preserves_order_and_resolved_media_paths(self):
+  import base64
+  import csv
+  import io
+  from craterelay.native_import import records, text
+
+  folder = self.root / 'MyLists'
+  folder.mkdir()
+  (folder / 'Party.vdjfolder').write_text(
+   '<VirtualFolder><song path="D:/USB/Unknown.mp3"/><song path="D:/USB/A &amp; B.mp3"/></VirtualFolder>'
+  )
+  data = self.catalog.import_library(str(self.file), str(folder), [{'from':'D:', 'to':'/Volumes/SANDISK'}])
+  collection_id = data['collections'][0]['id']
+  first, second = data['tracks']
+  self.catalog.locate_media(second['id'], '/Volumes/SANDISK/Relink/Unknown.mp3')
+  content = self.catalog.export_content(None, 'csv', collection_id)
+  rows = list(csv.DictReader(io.StringIO(content)))
+  self.assertEqual([row['Position'] for row in rows], ['1', '2'])
+  self.assertEqual([row['File Path'] for row in rows], [
+   '/Volumes/SANDISK/Relink/Unknown.mp3', first['path'],
+  ])
+  crate = self.catalog.export_content(None, 'crate', collection_id, metadata=True)
+  self.assertEqual(crate['encoding'], 'base64')
+  self.assertEqual(crate['name'], 'Party')
+  self.assertIn('/Volumes/SANDISK', crate['protectedRoots'])
+  paths = [
+   text(value) for tag, payload in records(base64.b64decode(crate['content'])) if tag == b'otrk'
+   for key, value in records(payload) if key == b'ptrk'
+  ]
+  self.assertEqual(paths, ['Relink/Unknown.mp3', 'USB/A & B.mp3'])
+  self.catalog.locate_media(second['id'], '/Music/Unknown.mp3')
+  with self.assertRaisesRegex(ValueError, 'crates per drive'):
+   self.catalog.export_content(None, 'crate', collection_id)
  def test_rekordbox_tracks_cues_and_list(self):
   self.file.write_text('''<DJ_PLAYLISTS><COLLECTION><TRACK TrackID="1" Name="Test" Location="file://localhost/C:/Music/A.mp3" AverageBpm="128"><POSITION_MARK Type="0" Start="3" Num="0"/></TRACK></COLLECTION><PLAYLISTS><NODE Type="0" Name="ROOT"><NODE Type="1" Name="Test list"><TRACK Key="1"/></NODE></NODE></PLAYLISTS></DJ_PLAYLISTS>''')
   d=self.load();self.assertEqual(d['tracks'][0]['path'],'C:/Music/A.mp3');self.assertEqual(d['tracks'][0]['cues'][0]['position'],3);self.assertEqual(len(d['collections'][0]['trackIds']),1)

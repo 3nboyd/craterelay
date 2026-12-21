@@ -28,8 +28,8 @@ contextBridge.exposeInMainWorld(
     switchLibrary: (libraryId) =>
       ipcRenderer.invoke("crate:switchLibrary", libraryId),
     importLibrary: (options) => ipcRenderer.invoke("crate:import", options),
-    exportSet: (workspace, format) =>
-      ipcRenderer.invoke("crate:export", { workspace, format }),
+    exportSet: (workspace, format, collectionId) =>
+      ipcRenderer.invoke("crate:export", { workspace, format, collectionId }),
     saveProject: (workspace, saveAs = false) =>
       ipcRenderer.invoke("crate:saveProject", { workspace, saveAs }),
     openProject: () => ipcRenderer.invoke("crate:openProject"),

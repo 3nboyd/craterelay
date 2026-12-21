@@ -144,6 +144,8 @@ export type Workspace = {
 };
 export type Report = {
   source: string;
+  sourcePath?: string;
+  snapshotPath?: string;
   format: string;
   tracks: number;
   lists: number;
@@ -201,11 +203,13 @@ export type Bridge = {
   importLibrary: (options: {
     filePath: string;
     listsPath?: string;
+    sourceLabel?: string;
     pathMappings: { from: string; to: string }[];
   }) => Promise<Library>;
   exportSet: (
     workspace: Workspace,
     format: string,
+    collectionId?: string,
   ) => Promise<{ saved: boolean; path?: string }>;
   saveProject: (
     workspace: Workspace,

@@ -228,6 +228,8 @@ export function App() {
   const scoring = workspace.brief.scoring ?? preferences.scoring;
   const [history, setHistory] = useState<Workspace[]>([]),
     [exportFormat, setExportFormat] = useState("txt");
+  const [exportCollectionId, setExportCollectionId] = useState("");
+  const [exportedPath, setExportedPath] = useState("");
   const saveQueue = useRef(Promise.resolve()),
     currentSave = useRef(0);
   const tracks = library.tracks;
@@ -242,8 +244,9 @@ export function App() {
     () => new Set(workspace.draft.map((e) => e.trackId)),
     [workspace.draft],
   );
-  function notify(message: string) {
+  function notify(message: string, filePath = "") {
     setToast(message);
+    setExportedPath(filePath);
   }
   useEffect(() => {
     if (!toast) return;
@@ -1235,9 +1238,13 @@ export function App() {
     }
     setBusy(true);
     try {
-      const result = await window.crate.exportSet(workspace, exportFormat);
+      const result = await window.crate.exportSet(
+        workspace,
+        exportFormat,
+        exportCollectionId || undefined,
+      );
       if (result.saved) {
-        notify(`Exported ${leaf(result.path || "playlist")}`);
+        notify(`Exported ${leaf(result.path || "playlist")}`, result.path);
         setModal(null);
       }
     } catch (e) {
@@ -1245,6 +1252,16 @@ export function App() {
     } finally {
       setBusy(false);
     }
+  }
+  function openExport() {
+    const candidate = workspace.draft.length
+      ? undefined
+      : collection?.trackIds.length
+        ? collection
+        : library.collections.find((list) => list.trackIds.length);
+    setExportCollectionId(candidate?.id || "");
+    if (candidate && exportFormat === "json") setExportFormat("txt");
+    setModal("export");
   }
   async function project(action: "save" | "saveAs" | "open") {
     if (
@@ -1285,7 +1302,7 @@ export function App() {
     (command: "save" | "saveAs" | "open" | "export") => void
   >(() => {});
   commands.current = (command) => {
-    if (command === "export") setModal("export");
+    if (command === "export") openExport();
     else void project(command);
   };
   useEffect(
@@ -1351,7 +1368,9 @@ export function App() {
             {demo
               ? "Fictional demo"
               : library.report?.format
-                ? databaseFormat(library.report.format)
+                ? library.report.sourcePath
+                  ? `${databaseFormat(library.report.format)} · ${library.report.source}`
+                  : databaseFormat(library.report.format)
                 : "Choose database"}
           </span>
           <ChevronRight size={13} />
@@ -1540,11 +1559,14 @@ export function App() {
                 </button>
                 <button
                   className="button primary"
-                  disabled={!workspace.draft.length}
-                  onClick={() => setModal("export")}
+                  disabled={
+                    !workspace.draft.length &&
+                    !library.collections.some((list) => list.trackIds.length)
+                  }
+                  onClick={openExport}
                 >
                   <Download size={16} />
-                  Export set
+                  {workspace.draft.length ? "Export set" : "Export list"}
                 </button>
               </div>
             </header>
@@ -1886,6 +1908,14 @@ export function App() {
         <div className="toast" role="status">
           <Check size={16} />
           {toast}
+          {exportedPath && (
+            <button
+              className="button"
+              onClick={() => window.crate?.revealFile(exportedPath)}
+            >
+              Show file
+            </button>
+          )}
           <button
             className="icon"
             aria-label="Dismiss message"
@@ -1934,17 +1964,40 @@ export function App() {
       )}
 
       {modal === "export" && (
-        <Modal title="Export set" onClose={() => setModal(null)}>
+        <Modal title="Export playlist" onClose={() => setModal(null)}>
           <div className="modal-body">
-            <p className="muted">
-              Export {workspace.draft.length} tracks in your manual order.
-              Source databases remain untouched.
-            </p>
+            <label>
+              Playlist
+              <select
+                value={exportCollectionId}
+                disabled={busy}
+                onChange={(event) => {
+                  const id = event.currentTarget.value;
+                  setExportCollectionId(id);
+                  if (id && exportFormat === "json") setExportFormat("txt");
+                }}
+              >
+                <option value="">Current set ({workspace.draft.length})</option>
+                {library.collections
+                  .filter((list) => list.trackIds.length)
+                  .map((list) => (
+                    <option key={list.id} value={list.id}>
+                      {[list.group, list.name].filter(Boolean).join(" / ")} (
+                      {list.trackIds.length})
+                    </option>
+                  ))}
+              </select>
+            </label>
             {[
               [
                 "txt",
                 "Numbered text list",
                 "A simple numbered artist — title list.",
+              ],
+              [
+                "csv",
+                "CSV track list",
+                "Spreadsheet with track order, metadata and file paths.",
               ],
               [
                 "m3u8",
@@ -1954,49 +2007,62 @@ export function App() {
               [
                 "rekordbox",
                 "Rekordbox / CDJ handoff",
-                "A new Rekordbox XML playlist. Import it into Rekordbox, then use Rekordbox to export to your player USB.",
+                "Import the XML playlist into rekordbox and export it to a compatible player USB.",
               ],
               [
                 "vdjfolder",
                 "VirtualDJ list",
-                "A new .vdjfolder file with ordered track references.",
+                "Copy the file into your VirtualDJ MyLists folder.",
+              ],
+              [
+                "crate",
+                "Serato crate",
+                  "For tracks on one drive. With Serato closed, copy into that drive’s _Serato_/Subcrates folder.",
               ],
               [
                 "json",
                 "Crate Relay project",
                 "Keep anchors, locks and your set brief.",
               ],
-            ].map(([value, title, description]) => (
-              <label
-                className={`export-option ${exportFormat === value ? "active" : ""}`}
-                key={value}
-              >
-                <input
-                  type="radio"
-                  name="format"
-                  checked={exportFormat === value}
-                  onChange={() => setExportFormat(value)}
-                />
-                <div>
-                  <strong>{title}</strong>
-                  <p>{description}</p>
-                </div>
-                <span className="tag">.{value}</span>
-              </label>
-            ))}
-            {(exportFormat === "m3u8" || exportFormat === "vdjfolder") && (
+            ]
+              .filter(([value]) => value !== "json" || !exportCollectionId)
+              .map(([value, title, description]) => (
+                <label
+                  className={`export-option ${exportFormat === value ? "active" : ""}`}
+                  key={value}
+                >
+                  <input
+                    type="radio"
+                    name="format"
+                    checked={exportFormat === value}
+                    disabled={busy}
+                    onChange={() => {
+                      setExportFormat(value);
+                    }}
+                  />
+                  <div>
+                    <strong>{title}</strong>
+                    <p>{description}</p>
+                  </div>
+                  <span className="tag">
+                    .{value === "rekordbox" ? "xml" : value}
+                  </span>
+                </label>
+              ))}
+            {["m3u8", "vdjfolder", "crate", "rekordbox"].includes(
+              exportFormat,
+            ) && (
               <p className="notice">
-                Music files must be accessible at the exported paths. Media
-                availability has not been checked. Playlists do not carry cue
-                data; cues remain in the DJ library.
+                Keep the referenced audio accessible at its current paths.
               </p>
             )}
           </div>
           <footer>
-            <span className="hint">Always creates a new file</span>
             <button
               className="button primary"
-              disabled={busy}
+              disabled={
+                busy || demo || (!exportCollectionId && !workspace.draft.length)
+              }
               onClick={exportSet}
             >
               <Download size={15} />

@@ -22,7 +22,7 @@ def run():
                 from craterelay.native_import import discover
                 result=discover(args['folder'])
             elif method=='save':result=catalog.save_workspace(args['workspace'])
-            elif method=='export':result={'content':catalog.export_content(args['workspace'],args['format'])}
+            elif method=='export':result=catalog.export_content(args['workspace'],args['format'],args.get('collectionId'),metadata=True)
             elif method=='preferences':result=catalog.save_preferences(args['preferences'])
             elif method=='artwork':
                 from craterelay.artwork import read_artwork

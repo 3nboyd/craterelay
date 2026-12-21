@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0
+
+- Keep local copies of imported DJ metadata and companion playlists for independent, switchable libraries.
+- Import Serato 4 drive libraries and resolve Engine DJ playlist links to tracks copied from another Engine library.
+- Export the current running order or an imported playlist with existing audio paths.
+- Add CSV and Serato crate exports alongside M3U8, VirtualDJ lists and Rekordbox XML.
+- Document CDJ USB preparation through Rekordbox and VirtualDJ.
+
 ## 0.4.0 — December 13, 2026
 
 - Make song cards compact, with advanced placement, anchors, locks and removal in a three-dot menu.

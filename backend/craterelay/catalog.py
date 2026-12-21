@@ -163,18 +163,65 @@ class Catalog:
         report = self.db.execute("SELECT data FROM settings WHERE key='import_report'").fetchone()
         return {'libraries':profiles,'activeLibraryId':json.loads(active[0]) if active else None,'tracks':[{k:v for k,v in json.loads(r[0]).items() if k!='energy'} for r in self.db.execute('SELECT data FROM tracks ORDER BY rowid')], 'collections':[json.loads(r[0]) for r in self.db.execute('SELECT data FROM collections ORDER BY rowid')], 'workspace':migrate_workspace(json.loads(row[0])) if row else None, 'report':json.loads(report[0]) if report else None, 'preferences':self.get_preferences(), 'engine':{'implemented':True,'version':'constrained-local-search-v2'}}
 
-    def import_library(self, filePath, listsPath=None, pathMappings=None):
-        file = Path(filePath).resolve()
+    def import_library(self, filePath, listsPath=None, pathMappings=None, sourceLabel=None, relativeMediaRoot=None):
+        source_file = Path(filePath).resolve()
+        file = source_file
         mappings = pathMappings or []
         if len(mappings)>20: raise ValueError('Too many path mappings.')
         is_csv = file.suffix.casefold() in ('.csv','.tsv')
-        native = 'Serato' if file.name.casefold()=='database v2' else 'Engine DJ' if file.name.casefold()=='m.db' else 'Rekordbox USB' if file.suffix.casefold()=='.pdb' else None
+        native = {'database v2': 'Serato', 'm.db': 'Engine DJ', 'location.sqlite': 'Serato 4'}.get(file.name.casefold())
+        if file.suffix.casefold() == '.pdb':
+            native = 'Rekordbox USB'
         if file.name.casefold()=='exportlibrary.db':raise ValueError('OneLibrary is encrypted. Choose the neighboring export.pdb or a Rekordbox XML export.')
+        from shutil import rmtree
+        from .library_source import copy_source, virtualdj_lists
+
+        if sourceLabel is not None and (not isinstance(sourceLabel, str) or len(sourceLabel) > 100):
+            raise ValueError('Library name must be 100 characters or fewer.')
+        label = (sourceLabel or '').strip() or file.name
+        relative_root = Path(relativeMediaRoot) if relativeMediaRoot else None
+        if relative_root is not None and not relative_root.is_absolute():
+            raise ValueError('The original media root must be an absolute path.')
+        folder = None
+        if file.suffix.casefold() == '.xml':
+            folder = Path(listsPath).resolve() if listsPath else None
+            if folder is None and file.name.casefold() == 'database.xml':
+                folder = virtualdj_lists(file)
+        imported_at = datetime.now(timezone.utc).isoformat()
+        lid = identifier(f'library:{source_file}:{imported_at}')
+        destination = self.path.parent / 'Library Sources' / lid
+        file, copied_lists = copy_source(source_file, folder, native, destination)
+        try:
+            tracks, lists, notes, root_tag = self._read_import(
+                file, copied_lists, mappings, is_csv, native, source_file, relative_root,
+            )
+            report={'source':label,'sourcePath':str(source_file),'snapshotPath':str(file),'relativeMediaRoot':relativeMediaRoot,'format':native or ('CSV' if is_csv else root_tag),'tracks':len(tracks),'lists':len(lists),'cues':sum(sum(c['type']=='cue' for c in t['cues']) for t in tracks),'unknownBpm':sum(t['bpm'] is None for t in tracks),'unknownKey':sum(not t['key'] for t in tracks),'notes':notes,'pathMappings':mappings,'mediaChecked':False}
+            # Replace the application catalog atomically. Never write source files.
+            with self.db:
+                self._archive_active()
+                self.db.execute('DELETE FROM tracks'); self.db.execute('DELETE FROM collections')
+                self.db.executemany('INSERT INTO tracks VALUES(?,?)',[(t['id'],json.dumps(t)) for t in tracks])
+                self.db.executemany('INSERT INTO collections VALUES(?,?)',[(c['id'],json.dumps(c)) for c in lists])
+                self.db.execute("INSERT OR REPLACE INTO settings VALUES('import_report',?)",(json.dumps(report),))
+                self.db.execute("DELETE FROM settings WHERE key IN ('workspace','media_paths')")
+                snapshot=self._snapshot()
+                self.db.execute('INSERT OR REPLACE INTO library_profiles VALUES(?,?,?,?,?)',(lid,label,report['format'],imported_at,json.dumps(snapshot)))
+                self.db.execute("INSERT OR REPLACE INTO settings VALUES('active_library',?)",(json.dumps(lid),))
+        except Exception:
+            rmtree(destination)
+            raise
+        return self.load()
+
+    @staticmethod
+    def _read_import(file, listsPath, mappings, is_csv, native, source_file, relative_root):
         root = None if is_csv or native else read_xml(file)
         notes = []
-        if native:
+        if native == 'Serato 4':
+            from .serato_sqlite import parse_location
+            tracks, lists, notes = parse_location(file, mappings, source_file, relative_root)
+        elif native:
             from .native_import import parse_serato,parse_engine,parse_pdb
-            tracks,lists,notes={'Serato':parse_serato,'Engine DJ':parse_engine,'Rekordbox USB':parse_pdb}[native](file,mappings)
+            tracks,lists,notes={'Serato':parse_serato,'Engine DJ':parse_engine,'Rekordbox USB':parse_pdb}[native](file,mappings,source_file,relative_root)
         elif is_csv:
             from .csv_import import parse_csv
             tracks, lists, notes = parse_csv(file, mappings)
@@ -191,8 +238,12 @@ class Catalog:
                     except Exception as e:
                         notes.append(f'{f.name}: could not parse ({type(e).__name__}).'); continue
                     ids=[]
-                    for n in list_root.iter():
-                        if n.tag.lower()!='song':continue
+                    songs = [node for node in list_root.iter() if node.tag.lower() == 'song']
+                    if list_root.get('ordered', '').casefold() == 'yes':
+                        indices = [node.get('idx', '') for node in songs]
+                        if all(re.fullmatch(r'[0-9]{1,12}', index) for index in indices):
+                            songs = [node for _, node in sorted(zip(map(int, indices), songs), key=lambda entry: entry[0])]
+                    for n in songs:
                         key=mapped_path(n.get('path') or n.get('FilePath') or '',mappings)
                         if key in index: ids.append(index[key])
                         else: unresolved+=1
@@ -213,20 +264,7 @@ class Catalog:
         else: raise ValueError('Choose a supported VirtualDJ, Serato, Engine DJ or Rekordbox library.')
         tracks=list({t['id']:t for t in tracks}.values())
         if not tracks: raise ValueError('No tracks found. The existing library was kept.')
-        report={'source':file.name,'format':native or ('CSV' if is_csv else root.tag),'tracks':len(tracks),'lists':len(lists),'cues':sum(sum(c['type']=='cue' for c in t['cues']) for t in tracks),'unknownBpm':sum(t['bpm'] is None for t in tracks),'unknownKey':sum(not t['key'] for t in tracks),'notes':notes,'pathMappings':mappings,'mediaChecked':False}
-        # Replace the application catalog atomically. Never write source files.
-        with self.db:
-            self._archive_active()
-            self.db.execute('DELETE FROM tracks'); self.db.execute('DELETE FROM collections')
-            self.db.executemany('INSERT INTO tracks VALUES(?,?)',[(t['id'],json.dumps(t)) for t in tracks])
-            self.db.executemany('INSERT INTO collections VALUES(?,?)',[(c['id'],json.dumps(c)) for c in lists])
-            self.db.execute("INSERT OR REPLACE INTO settings VALUES('import_report',?)",(json.dumps(report),))
-            self.db.execute("DELETE FROM settings WHERE key IN ('workspace','media_paths')")
-            lid=identifier('library:'+str(file)+':'+report['format']+':'+datetime.now(timezone.utc).isoformat())
-            snapshot=self._snapshot()
-            self.db.execute('INSERT OR REPLACE INTO library_profiles VALUES(?,?,?,?,?)',(lid,file.name,report['format'],datetime.now(timezone.utc).isoformat(),json.dumps(snapshot)))
-            self.db.execute("INSERT OR REPLACE INTO settings VALUES('active_library',?)",(json.dumps(lid),))
-        return self.load()
+        return tracks, lists, notes, root.tag if root is not None else None
 
     def validate_workspace(self, workspace):
         workspace=migrate_workspace(workspace)
@@ -338,52 +376,104 @@ class Catalog:
             self.db.execute("INSERT OR REPLACE INTO settings VALUES('media_paths',?)", (json.dumps(locations),))
         return self.media_path(trackId)
 
-    def export_content(self, workspace, format):
-        workspace=self.validate_workspace(workspace)
-        tracks={t['id']:t for t in self.load()['tracks']}
-        entries=workspace.get('draft',[])
-        if not entries:raise ValueError('Add tracks to your set before exporting.')
+    def export_content(self, workspace, format, collectionId=None, *, metadata=False):
+        from .playlist_export import csv_playlist, serato_crate
+
+        library = self.load()
+        tracks = {t['id']: t for t in library['tracks']}
+        if collectionId is not None:
+            collection = next((item for item in library['collections'] if item['id'] == collectionId), None)
+            if collection is None:
+                raise ValueError('That list is no longer in the active library.')
+            if format == 'json':
+                raise ValueError('Crate Relay project exports require a set.')
+            name = collection['name']
+            entries = [{'trackId': tid} for tid in collection['trackIds'] if tid in tracks]
+        else:
+            workspace = self.validate_workspace(workspace)
+            name = workspace['name']
+            entries = workspace['draft']
+        if not entries:
+            raise ValueError('Choose a list with tracks or add tracks to your set before exporting.')
+
+        override = self.db.execute("SELECT data FROM settings WHERE key='media_paths'").fetchone()
+        locations = json.loads(override[0]) if override else {}
+        rows = [(entry, {**tracks[entry['trackId']], 'path': locations.get(
+            entry['trackId'], tracks[entry['trackId']]['path'],
+        )}) for entry in entries]
+        if format in ('m3u8', 'vdjfolder', 'rekordbox', 'crate'):
+            for _, track in rows:
+                media_path = track['path']
+                if not (media_path.startswith(('/', '\\\\')) or re.match(r'^[A-Za-z]:[/\\]', media_path)):
+                    raise ValueError(f"Locate the audio for {track['title']} before exporting its playlist path.")
+                if format == 'm3u8' and any(char in media_path for char in '\r\n'):
+                    raise ValueError(f"M3U8 cannot represent the line break in the path for {track['title']}.")
+
+        def output(content):
+            if not metadata:
+                return content
+            from base64 import b64encode
+
+            # Protect remembered source volumes across library switches.
+            paths = [track['path'] for track in tracks.values()] + list(locations.values())
+            reports = [library['report'] or {}]
+            reports.extend(json.loads(row[0]) for row in self.db.execute(
+                "SELECT json_extract(snapshot, '$.report') FROM library_profiles "
+                "WHERE json_type(snapshot, '$.report') = 'object'"
+            ))
+            for report in reports:
+                paths.extend(filter(None, [report.get('sourcePath'), report.get('relativeMediaRoot')]))
+                paths.extend(mapping['to'] for mapping in report.get('pathMappings', []) if mapping.get('to'))
+            protected_roots = sorted({
+                '/' + '/'.join(value.split('/')[1:3])
+                for value in paths if value.startswith('/Volumes/') and value.split('/')[2]
+            } | {
+                value[:2].upper() + '\\'
+                for value in paths if os.name == 'nt' and re.match(r'^[A-Za-z]:[/\\]', value)
+                and value[:2].casefold() != Path.home().drive.casefold()
+            })
+            binary = isinstance(content, bytes)
+            return {'name': name, 'content': b64encode(content).decode('ascii') if binary else content,
+                    'encoding': 'base64' if binary else 'utf8', 'protectedRoots': protected_roots}
+
         if format=='txt':
             clean=lambda v:str(v).replace('\r',' ').replace('\n',' ')
-            lines=[clean(workspace['name']),'']
+            lines=[clean(name),'']
             act=1
-            for i,e in enumerate(entries,1):
+            for i,(e,track) in enumerate(rows,1):
                 if i>1 and entries[i-2].get('breakAfter'):
                     act+=1
                     lines.extend(['',f'Act {act}'])
-                track=tracks[e['trackId']]
                 artist=(clean(track['artist'])+' — ') if track['artist'] else ''
                 lines.append(f"{i}. {artist}{clean(track['title'])}")
                 if e.get('breakAfter'):lines.append('[Act break · stop / echo out]')
-            return '\n'.join(lines)+'\n'
+            return output('\n'.join(lines)+'\n')
         if format=='m3u8':
             lines=['#EXTM3U']
-            for e in entries:
-                t=tracks[e['trackId']]
+            for e,t in rows:
                 clean=lambda v:str(v).replace('\r',' ').replace('\n',' ')
-                lines += [f"#EXTINF:{int(t['duration']) if t['duration'] is not None else -1},{clean(t['artist'])} - {clean(t['title'])}",clean(t['path'])]
+                lines += [f"#EXTINF:{int(t['duration']) if t['duration'] is not None else -1},{clean(t['artist'])} - {clean(t['title'])}",t['path']]
                 if e.get('breakAfter'):lines.append('# Act break: stop / echo out')
-            return '\n'.join(lines)+'\n'
+            return output('\n'.join(lines)+'\n')
         if format=='vdjfolder':
             import xml.etree.ElementTree as Writer
-            root=Writer.Element('VirtualFolder',{'noDuplicates':'yes'})
-            for i,e in enumerate(entries):
-                t=tracks[e['trackId']]
+            root=Writer.Element('VirtualFolder',{'noDuplicates':'yes','ordered':'yes','singleDrive':'no'})
+            for i,(_,t) in enumerate(rows):
                 attrs={'path':t['path'],'artist':t['artist'],'title':t['title'],'idx':str(i)}
                 if t['bpm']:attrs['bpm']=str(t['bpm'])
                 if t['key']:attrs['key']=t['key']
                 Writer.SubElement(root,'song',attrs)
-            return '<?xml version="1.0" encoding="UTF-8"?>\n'+Writer.tostring(root,encoding='unicode')+'\n'
+            return output('<?xml version="1.0" encoding="UTF-8"?>\n'+Writer.tostring(root,encoding='unicode')+'\n')
         if format=='rekordbox':
             import xml.etree.ElementTree as Writer
             from urllib.parse import quote
             root=Writer.Element('DJ_PLAYLISTS',{'Version':'1.0.0'})
-            Writer.SubElement(root,'PRODUCT',{'Name':'Crate Relay','Version':'0.8.0','Company':'Crate Relay contributors'})
+            Writer.SubElement(root,'PRODUCT',{'Name':'Crate Relay','Version':'0.9.0','Company':'Crate Relay contributors'})
             collection=Writer.SubElement(root,'COLLECTION',{'Entries':str(len(entries))})
             playlists=Writer.SubElement(root,'PLAYLISTS');folder=Writer.SubElement(playlists,'NODE',{'Type':'0','Name':'ROOT','Count':'1'})
-            playlist=Writer.SubElement(folder,'NODE',{'Type':'1','Name':workspace['name'],'KeyType':'0','Entries':str(len(entries))})
-            for index,entry in enumerate(entries,1):
-                t=tracks[entry['trackId']];path=t['path'].replace('\\','/')
+            playlist=Writer.SubElement(folder,'NODE',{'Type':'1','Name':name,'KeyType':'0','Entries':str(len(entries))})
+            for index,(entry,t) in enumerate(rows,1):
+                path=t['path'].replace('\\','/')
                 location='file://localhost'+('' if path.startswith('/') else '/')+quote(path,safe='/:')
                 attrs={'TrackID':str(index),'Name':t['title'],'Artist':t['artist'],'Album':t['album'],'Genre':t['genre'],'Location':location}
                 if t.get('bpm'):attrs['AverageBpm']=str(t['bpm'])
@@ -391,8 +481,12 @@ class Catalog:
                 if t.get('duration'):attrs['TotalTime']=str(int(t['duration']))
                 if entry.get('breakAfter'):attrs['Comments']='Act break: stop / echo out'
                 Writer.SubElement(collection,'TRACK',attrs);Writer.SubElement(playlist,'TRACK',{'Key':str(index)})
-            return '<?xml version="1.0" encoding="UTF-8"?>\n'+Writer.tostring(root,encoding='unicode')+'\n'
-        if format=='json':return json.dumps(workspace,indent=2)+'\n'
+            return output('<?xml version="1.0" encoding="UTF-8"?>\n'+Writer.tostring(root,encoding='unicode')+'\n')
+        if format == 'csv':
+            return output(csv_playlist(rows))
+        if format == 'crate':
+            return output(serato_crate(rows))
+        if format=='json':return output(json.dumps(workspace,indent=2)+'\n')
         raise ValueError('Unknown export format.')
 
 

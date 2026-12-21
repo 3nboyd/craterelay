@@ -50,7 +50,7 @@ def text(data):
 def serato_root(file):
     for parent in file.parents:
         if parent.parent==Path('/Volumes'):return parent
-    if Path.home() in file.parents:return Path(file.anchor)
+    if file.parent.parent == Path.home() / 'Music':return Path(file.anchor)
     return file.parent.parent
 
 
@@ -60,9 +60,9 @@ def serato_path(raw, root):
     return os.path.normpath(str(root/raw))
 
 
-def parse_serato(file,mappings):
+def parse_serato(file,mappings,source_file=None,relative_root=None):
     from .catalog import identifier, mapped_path
-    root=serato_root(file); tracks=[]
+    root=relative_root or serato_root(source_file or file); tracks=[]
     for kind,payload in records(read_bytes(file)):
         if kind!=b'otrk':continue
         row={k.decode('ascii'):text(v) for k,v in records(payload) if k in [b'pfil',b'tsng',b'tart',b'talb',b'tgen',b'tbpm',b'tkey',b'tlen']}
@@ -90,12 +90,16 @@ def parse_serato(file,mappings):
     return tracks,lists,([f'{missing} crate references were not in database V2.'] if missing else [])
 
 
-def readonly_sqlite(file):
-    if file.stat().st_size>1024*1024*1024:raise ValueError('Database exceeds the 1 GB import limit.')
+def check_sqlite_journal(file):
     for suffix in ['-wal','-journal']:
         journal=Path(str(file)+suffix)
         if journal.exists() and journal.stat().st_size:
             raise ValueError('This database has pending journal data. Close the DJ software and use a fully saved library before importing.')
+
+
+def readonly_sqlite(file):
+    if file.stat().st_size>1024*1024*1024:raise ValueError('Database exceeds the 1 GB import limit.')
+    check_sqlite_journal(file)
     with file.open('rb') as stream:header=stream.read(16)
     if not header.startswith(b'SQLite format 3'):
         raise ValueError('This database is encrypted or unsupported. For Rekordbox, choose export.pdb or an XML export instead.')
@@ -115,16 +119,16 @@ def linked_order(rows, id_key='id', next_key='nextEntityId'):
     return result
 
 
-def parse_engine(file,mappings):
+def parse_engine(file,mappings,source_file=None,relative_root=None):
     from .catalog import identifier
     conn=readonly_sqlite(file)
     try:
         columns={row[1] for row in conn.execute('PRAGMA table_info(Track)')}
         if not {'id','path','title','bpm','key'}<=columns:raise ValueError('Unsupported Engine DJ Track schema.')
-        wanted=[c for c in ['id','path','filename','title','artist','album','genre','bpm','bpmAnalyzed','key','length','rating'] if c in columns]
+        wanted=[c for c in ['id','path','filename','title','artist','album','genre','bpm','bpmAnalyzed','key','length','rating','originDatabaseUuid','originTrackId'] if c in columns]
         rows=conn.execute('SELECT '+','.join('"'+c+'"' for c in wanted)+' FROM Track LIMIT 100001').fetchall()
         if len(rows)>MAX_TRACKS:raise ValueError('Library exceeds 100,000 tracks.')
-        library_root=file.parent.parent; tracks=[];refs={}
+        library_root=relative_root or (source_file or file).parent.parent; tracks=[];refs={};origin_refs={}
         for record in rows:
             row=dict(record);raw=str(row.get('path') or '')
             if not raw:continue
@@ -135,12 +139,23 @@ def parse_engine(file,mappings):
             bpm=analyzed if analyzed and 0<analyzed<1000 else value_number(row.get('bpm'))
             t=track(original,'Engine DJ',mappings,title=row.get('title'),artist=row.get('artist'),album=row.get('album'),genre=row.get('genre'),bpm=bpm,key=key,duration=row.get('length'),rating=row.get('rating'))
             tracks.append(t);refs[row['id']]=t['id']
+            if row.get('originDatabaseUuid') and row.get('originTrackId') is not None:
+                origin = row['originDatabaseUuid'], row['originTrackId']
+                if origin_refs.setdefault(origin, t['id']) != t['id']:
+                    origin_refs[origin] = None
         tables={r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")};lists=[];missing=0
         if {'Playlist','PlaylistEntity'}<=tables:
             playlists={r['id']:dict(r) for r in conn.execute('SELECT id,title,parentListId FROM Playlist LIMIT 5001')}
             if len(playlists)>5000:raise ValueError('Engine library exceeds 5,000 playlists.')
+            own_uuid = None
+            if 'Information' in tables and any(r[1] == 'uuid' for r in conn.execute('PRAGMA table_info(Information)')):
+                info = conn.execute('SELECT uuid FROM Information LIMIT 2').fetchall()
+                if len(info) == 1:
+                    own_uuid = info[0]['uuid']
+            has_uuid = any(r[1] == 'databaseUuid' for r in conn.execute('PRAGMA table_info(PlaylistEntity)'))
+            uuid_column = ',databaseUuid' if has_uuid else ''
             members={}
-            for r in conn.execute('SELECT id,listId,trackId,nextEntityId FROM PlaylistEntity LIMIT 1000001'):
+            for r in conn.execute(f'SELECT id,listId,trackId,nextEntityId{uuid_column} FROM PlaylistEntity LIMIT 1000001'):
                 members.setdefault(r['listId'],[]).append(dict(r))
             if sum(map(len,members.values()))>1000000:raise ValueError('Too many Engine playlist entries.')
             parents={row['parentListId'] for row in playlists.values()}
@@ -151,8 +166,16 @@ def parse_engine(file,mappings):
                     seen.add(parent);names.insert(0,playlists[parent]['title']);parent=playlists[parent]['parentListId']
                 ordered=linked_order(members.get(pid,[]));ids=[]
                 for member in ordered:
-                    if member['trackId'] in refs:ids.append(refs[member['trackId']])
-                    else:missing+=1
+                    track_id = member['trackId']
+                    database_uuid = member.get('databaseUuid')
+                    if not database_uuid or database_uuid == own_uuid:
+                        target_id = refs.get(track_id)
+                    else:
+                        target_id = origin_refs.get((database_uuid, track_id))
+                    if target_id:
+                        ids.append(target_id)
+                    else:
+                        missing += 1
                 lists.append({'id':identifier('engine:'+str(file)+':'+str(pid)),'name':row['title'] or 'Untitled','group':' / '.join(n for n in names if n),'trackIds':list(dict.fromkeys(ids)),'kind':'folder' if pid in parents and not members.get(pid) else 'playlist'})
         notes=['Engine cues and waveforms are not imported; the vendor database is read-only.']
         if missing:notes.append(f'{missing} external or missing playlist references were skipped.')
@@ -160,10 +183,10 @@ def parse_engine(file,mappings):
     finally:conn.close()
 
 
-def parse_pdb(file,mappings):
+def parse_pdb(file,mappings,source_file=None,relative_root=None):
     from .catalog import identifier
     from .vendor.rekordbox_pdb import Database
-    db=Database.from_bytes(read_bytes(file));root=file.parent.parent.parent
+    db=Database.from_bytes(read_bytes(file));root=relative_root or (source_file or file).parent.parent.parent
     artists={r.id:r.name for r in db.artists};albums={r.id:r.name for r in db.albums};genres={r.id:r.name for r in db.genres};keys={r.id:r.name for r in db.keys}
     tracks=[];refs={}
     for r in db.tracks:
@@ -185,9 +208,18 @@ def parse_pdb(file,mappings):
 
 
 def discover(folder):
-    folder=Path(folder).resolve();candidates=[]
-    patterns=[('Serato','_Serato_/database V2'),('Engine DJ','Engine Library/Database2/m.db'),('Rekordbox USB','PIONEER/rekordbox/export.pdb'),('Rekordbox USB','.PIONEER/rekordbox/export.pdb'),('VirtualDJ','VirtualDJ/database.xml')]
-    for name,relative in patterns:
-        path=folder/relative
-        if path.is_file():candidates.append({'name':name,'path':str(path),'format':name})
+    folder = Path(folder).resolve()
+    patterns = {
+        'Serato 4': ('_Serato_/Library/location.sqlite', 'Library/location.sqlite', 'location.sqlite'),
+        'Serato': ('_Serato_/database V2', 'database V2'),
+        'Engine DJ': ('Engine Library/Database2/m.db', 'Database2/m.db', 'm.db'),
+        'Rekordbox USB': ('PIONEER/rekordbox/export.pdb', '.PIONEER/rekordbox/export.pdb', 'rekordbox/export.pdb', 'export.pdb'),
+        'VirtualDJ': ('database.xml', 'VirtualDJ/database.xml'),
+    }
+    candidates = []
+    for name, relatives in patterns.items():
+        matches = [folder / relative for relative in relatives if (folder / relative).is_file()]
+        for file in matches:
+            label = name if len(matches) == 1 else f'{name} · {file.relative_to(folder)}'
+            candidates.append({'name': label, 'path': str(file), 'format': name})
     return candidates
