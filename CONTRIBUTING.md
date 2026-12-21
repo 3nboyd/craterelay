@@ -2,7 +2,25 @@
 
 Crate Relay is a local DJ set planner built with Electron, React/TypeScript and Python. The `full-software` branch is the development branch; `final-project` preserves the coursework version.
 
-Follow the setup in the README, then run:
+## Run from source
+
+Install Node.js 24 and Python 3.13, then clone the desktop app branch:
+
+```sh
+git clone --branch full-software https://github.com/3nboyd/craterelay.git
+cd craterelay
+python3 -m venv .venv
+.venv/bin/python -m pip install -r backend/requirements.txt
+npm ci
+npm run build
+npm run desktop
+```
+
+On Windows, use `python -m venv .venv` and `.venv\Scripts\python.exe -m pip install -r backend/requirements.txt`.
+
+## Checks
+
+After setup, run:
 
 ```sh
 npm test
