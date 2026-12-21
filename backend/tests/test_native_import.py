@@ -2,6 +2,7 @@
 import hashlib
 from pathlib import Path
 import sqlite3
+from contextlib import closing
 import struct
 import tempfile
 import unittest
@@ -125,7 +126,7 @@ class NativeTests(unittest.TestCase):
         candidates=discover(root);self.assertEqual({c['format'] for c in candidates},{'Serato','Engine DJ','Rekordbox USB'})
     def test_engine_playlist_uses_database_and_origin_track_identity(self):
         file = make_engine(self.root / 'drive')
-        with sqlite3.connect(file) as db:
+        with closing(sqlite3.connect(file)) as db, db:
             db.executescript("""
                 ALTER TABLE Track ADD COLUMN originDatabaseUuid TEXT;
                 ALTER TABLE Track ADD COLUMN originTrackId INTEGER;
@@ -145,7 +146,7 @@ class NativeTests(unittest.TestCase):
         drive = self.root / 'new-drive'
         file = drive / '_Serato_' / 'Library' / 'location.sqlite'
         file.parent.mkdir(parents=True)
-        with sqlite3.connect(file) as db:
+        with closing(sqlite3.connect(file)) as db, db:
             db.executescript("""
                 CREATE TABLE asset(id, file_name, portable_id, name, artist, album, genre,
                                    bpm, key, length_sec, length_ms, rating, dj_play_count);
