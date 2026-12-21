@@ -18,6 +18,7 @@ def run():
                 result={'activeLibraryId':json.loads(active[0]) if active else None}
             elif method=='import':result=catalog.import_library(**args)
             elif method=='switchLibrary':result=catalog.switch_library(args['libraryId'])
+            elif method=='setLibraryHidden':result=catalog.set_library_hidden(args['libraryId'],args['hidden'])
             elif method=='discoverLibraries':
                 from craterelay.native_import import discover
                 result=discover(args['folder'])

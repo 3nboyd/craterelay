@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld(
       ipcRenderer.invoke("crate:discoverLibraries", folder),
     switchLibrary: (libraryId) =>
       ipcRenderer.invoke("crate:switchLibrary", libraryId),
+    setLibraryHidden: (libraryId, hidden) =>
+      ipcRenderer.invoke("crate:setLibraryHidden", libraryId, hidden),
     importLibrary: (options) => ipcRenderer.invoke("crate:import", options),
     exportSet: (workspace, format, collectionId) =>
       ipcRenderer.invoke("crate:export", { workspace, format, collectionId }),

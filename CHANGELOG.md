@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1
+
+- Open Folders first and pin deep folders as one-click, per-library shortcuts.
+- Hide imported database copies from the switcher and restore them with their saved sets.
+- Export the current set or the playlist open in the browser from a compact format picker.
+
 ## 0.9.0
 
 - Keep local copies of imported DJ metadata and companion playlists for independent, switchable libraries.

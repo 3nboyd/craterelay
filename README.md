@@ -20,7 +20,7 @@ No accounts, uploads, subscriptions, or cloud processing. Crate Relay uses a loc
 
 Generate arranges up to 100 selected tracks while respecting your constraints. Timing is an estimate; act breaks are planning cues. Crate Relay does not render a mixed audio set.
 
-[Settings](docs/screenshots/settings.png) · [Database import](docs/screenshots/database-import.png) · [Switch libraries](docs/screenshots/database-switcher.png) · [Playlist export](docs/screenshots/playlist-export.png)
+[Folder shortcuts](docs/screenshots/folder-shortcuts.png) · [Switch libraries](docs/screenshots/database-switcher.png) · [Hide a database](docs/screenshots/database-hide.png) · [Playlist export](docs/screenshots/playlist-export.png)
 
 ## Your library stays yours
 

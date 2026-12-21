@@ -137,27 +137,62 @@ class Catalog:
                         (lid,report.get('source','My library'),report.get('format','Imported'),datetime.now(timezone.utc).isoformat(),json.dumps(snapshot)))
         self.db.execute("INSERT OR REPLACE INTO settings VALUES('active_library',?)",(json.dumps(lid),))
 
-    def switch_library(self, libraryId):
-        row=self.db.execute('SELECT snapshot FROM library_profiles WHERE id=?',(libraryId,)).fetchone()
-        if not row:raise ValueError('That saved database is not available.')
-        with self.db:
-            self._archive_active()
-            # Read after archiving: selecting the active profile must retain its newest set.
-            snapshot=json.loads(self.db.execute('SELECT snapshot FROM library_profiles WHERE id=?',(libraryId,)).fetchone()[0])
-            self.db.execute('DELETE FROM tracks');self.db.execute('DELETE FROM collections')
+    def _hidden_library_ids(self):
+        row = self.db.execute("SELECT data FROM settings WHERE key='hidden_libraries'").fetchone()
+        return set(json.loads(row[0])) if row else set()
+
+    def _activate_library(self, library_id):
+        # Archive first so reselecting a profile retains its latest set.
+        self._archive_active()
+        self.db.execute('DELETE FROM tracks')
+        self.db.execute('DELETE FROM collections')
+        keys = [('workspace', 'workspace'), ('import_report', 'report'), ('media_paths', 'media')]
+        for key, _ in keys:
+            self.db.execute('DELETE FROM settings WHERE key=?', (key,))
+        self.db.execute("DELETE FROM settings WHERE key='active_library'")
+        if library_id is not None:
+            snapshot=json.loads(self.db.execute('SELECT snapshot FROM library_profiles WHERE id=?',(library_id,)).fetchone()[0])
             self.db.executemany('INSERT INTO tracks VALUES(?,?)',[(t['id'],json.dumps(t)) for t in snapshot['tracks']])
             self.db.executemany('INSERT INTO collections VALUES(?,?)',[(c['id'],json.dumps(c)) for c in snapshot['collections']])
-            for key,name in [('workspace','workspace'),('import_report','report'),('media_paths','media')]:
-                self.db.execute('DELETE FROM settings WHERE key=?',(key,))
+            for key, name in keys:
                 if snapshot.get(name) is not None:self.db.execute('INSERT INTO settings VALUES(?,?)',(key,json.dumps(snapshot[name])))
-            self.db.execute("INSERT OR REPLACE INTO settings VALUES('active_library',?)",(json.dumps(libraryId),))
+            self.db.execute("INSERT INTO settings VALUES('active_library',?)", (json.dumps(library_id),))
             if snapshot.get('workspace') is not None:self.validate_workspace(snapshot['workspace'])
+
+    def switch_library(self, libraryId):
+        row = self.db.execute('SELECT 1 FROM library_profiles WHERE id=?', (libraryId,)).fetchone()
+        if not row or libraryId in self._hidden_library_ids():
+            raise ValueError('That saved database is not available.')
+        with self.db:
+            self._activate_library(libraryId)
+        return self.load()
+
+    def set_library_hidden(self, library_id, hidden):
+        profiles = [row[0] for row in self.db.execute(
+            'SELECT id FROM library_profiles ORDER BY imported_at DESC, id'
+        )]
+        if library_id not in profiles:
+            raise ValueError('That saved database is not available.')
+        hidden_ids = self._hidden_library_ids()
+        active = self.db.execute("SELECT data FROM settings WHERE key='active_library'").fetchone()
+        active_id = json.loads(active[0]) if active else None
+        with self.db:
+            if hidden:
+                hidden_ids.add(library_id)
+                if active_id == library_id:
+                    self._activate_library(next((item for item in profiles if item not in hidden_ids), None))
+            else:
+                hidden_ids.discard(library_id)
+                if active_id is None:
+                    self._activate_library(library_id)
+            self.db.execute("INSERT OR REPLACE INTO settings VALUES('hidden_libraries',?)", (json.dumps(sorted(hidden_ids)),))
         return self.load()
 
     def load(self):
         if self.db.execute('SELECT 1 FROM tracks LIMIT 1').fetchone() and not self.db.execute("SELECT 1 FROM settings WHERE key='active_library'").fetchone():
             with self.db:self._archive_active()
-        profiles=[{'id':r[0],'name':r[1],'format':r[2],'importedAt':r[3]} for r in self.db.execute('SELECT id,name,format,imported_at FROM library_profiles ORDER BY imported_at DESC')]
+        hidden = self._hidden_library_ids()
+        profiles=[{'id':r[0],'name':r[1],'format':r[2],'importedAt':r[3],'hidden':r[0] in hidden} for r in self.db.execute('SELECT id,name,format,imported_at FROM library_profiles ORDER BY imported_at DESC')]
         active=self.db.execute("SELECT data FROM settings WHERE key='active_library'").fetchone()
         row = self.db.execute("SELECT data FROM settings WHERE key='workspace'").fetchone()
         report = self.db.execute("SELECT data FROM settings WHERE key='import_report'").fetchone()
@@ -468,7 +503,7 @@ class Catalog:
             import xml.etree.ElementTree as Writer
             from urllib.parse import quote
             root=Writer.Element('DJ_PLAYLISTS',{'Version':'1.0.0'})
-            Writer.SubElement(root,'PRODUCT',{'Name':'Crate Relay','Version':'0.9.0','Company':'Crate Relay contributors'})
+            Writer.SubElement(root,'PRODUCT',{'Name':'Crate Relay','Version':'0.9.1','Company':'Crate Relay contributors'})
             collection=Writer.SubElement(root,'COLLECTION',{'Entries':str(len(entries))})
             playlists=Writer.SubElement(root,'PLAYLISTS');folder=Writer.SubElement(playlists,'NODE',{'Type':'0','Name':'ROOT','Count':'1'})
             playlist=Writer.SubElement(folder,'NODE',{'Type':'1','Name':name,'KeyType':'0','Entries':str(len(entries))})

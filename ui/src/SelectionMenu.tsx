@@ -1,10 +1,15 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { MoreHorizontal } from "lucide-react";
 export type SelectionAction = {
+  id?: string;
   label: string;
   onSelect: () => void;
   disabled?: boolean;
   danger?: boolean;
+  keepOpen?: boolean;
+  expanded?: boolean;
+  secondary?: { label: string; onSelect: () => void };
 };
 export function SelectionMenu({
   title,
@@ -20,6 +25,7 @@ export function SelectionMenu({
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [expandedRow, setExpandedRow] = useState<string | null>(null);
   const close = useRef(onClose);
   close.current = onClose;
   useLayoutEffect(() => {
@@ -28,8 +34,10 @@ export function SelectionMenu({
     const r = menu.getBoundingClientRect();
     menu.style.left = `${Math.max(8, Math.min(x, innerWidth - r.width - 8))}px`;
     menu.style.top = `${Math.max(8, Math.min(y, innerHeight - r.height - 8))}px`;
-    menu.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
-  }, [x, y]);
+  }, [x, y, actions.length, expandedRow]);
+  useLayoutEffect(() => {
+    ref.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+  }, []);
   useEffect(() => {
     const outside = (e: PointerEvent) => {
       if (e.target instanceof Node && !ref.current?.contains(e.target))
@@ -78,20 +86,54 @@ export function SelectionMenu({
       }}
     >
       <div className="track-menu-title">{title}</div>
-      {actions.map((a) => (
-        <button
-          role="menuitem"
-          key={a.label}
-          disabled={a.disabled}
-          className={a.danger ? "menu-remove" : ""}
-          onClick={() => {
-            a.onSelect();
-            onClose();
-          }}
-        >
-          {a.label}
-        </button>
-      ))}
+      {actions.map((action) => {
+        const { secondary } = action;
+        const id = action.id || action.label;
+        const button = (
+          <button
+            role="menuitem"
+            key={id}
+            disabled={action.disabled}
+            aria-expanded={action.expanded}
+            className={action.danger ? "menu-remove" : ""}
+            onClick={() => {
+              action.onSelect();
+              if (!action.keepOpen) onClose();
+            }}
+          >
+            {action.label}
+          </button>
+        );
+        if (!secondary) return button;
+        const expanded = expandedRow === id;
+        return (
+          <div className="database-menu-profile" key={id}>
+            <div className="database-menu-row">
+              {button}
+              <button
+                role="menuitem"
+                aria-label={`Options for ${action.label}`}
+                aria-expanded={expanded}
+                onClick={() => setExpandedRow(expanded ? null : id)}
+              >
+                <MoreHorizontal size={14} />
+              </button>
+            </div>
+            {expanded && (
+              <button
+                className="database-menu-hide"
+                role="menuitem"
+                onClick={() => {
+                  secondary.onSelect();
+                  onClose();
+                }}
+              >
+                {secondary.label}
+              </button>
+            )}
+          </div>
+        );
+      })}
     </div>,
     document.body,
   );

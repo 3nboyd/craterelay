@@ -73,6 +73,19 @@ let app;
   }
   let page = await launch();
   const mainLibrary = () => page.locator(".library-pane").first();
+  await expect(page.getByRole("tree", { name: "Music folders" })).toBeVisible();
+  await page.getByRole("button", { name: "Expand fictional", exact: true }).click();
+  await page.getByRole("button", { name: "Add shortcut for Crate Relay", exact: true }).click();
+  await page.getByRole("button", { name: "Collapse fictional", exact: true }).click();
+  const folderShortcuts = () => page.getByRole("region", { name: "Folder shortcuts" });
+  await folderShortcuts().getByRole("button", { name: /^Crate Relay/ }).click();
+  await expect(mainLibrary()).toHaveAttribute("aria-label", "Crate Relay");
+  await expect(page.getByRole("button", { name: "Expand fictional", exact: true })).toBeVisible();
+  await page.screenshot({
+    path: path.join(base, "folder-shortcuts.png"),
+    animations: "disabled",
+  });
+  await page.getByRole("button", { name: /^Lists/ }).click();
   const sideLibrary = () => page.locator(".library-pane").nth(1);
   const savedIds = async () =>
     (await page.evaluate(() => window.crate.load())).workspace.draft.map(
@@ -678,7 +691,12 @@ let app;
       return a + "/" + b.split(/[\\/]/).pop();
     }
   }, base);
+  await sourceDrop(mainLibrary(), "list:release-dawn");
   await page.getByRole("button", { name: "Export set", exact: true }).click();
+  const exportDialog = page.getByRole("dialog", { name: "Export playlist" });
+  await expect(exportDialog.getByRole("radio", { name: /Current set/ })).toBeChecked();
+  await expect(exportDialog.getByRole("radio", { name: /Dawn crate/ })).toBeVisible();
+  await expect(exportDialog.getByText("Late crate", { exact: true })).toHaveCount(0);
   await page.getByRole("radio", { name: /Rekordbox \/ CDJ handoff/ }).check();
   await page.screenshot({
     path: path.join(base, "playlist-export.png"),
@@ -731,6 +749,14 @@ let app;
     } else if (!content.includes("/fictional/Crate Relay/0.mp3"))
       throw new Error("Playlist path missing");
   }
+  await page.getByRole("button", { name: "Export set", exact: true }).click();
+  await exportDialog.getByRole("radio", { name: /Dawn crate/ }).check();
+  await exportDialog.getByRole("radio", { name: /CSV track list/ }).check();
+  await exportDialog.getByRole("button", { name: "Export playlist", exact: true }).click();
+  const savedList = await fs.readFile(path.join(base, "Dawn crate.csv"), "utf8");
+  if (!savedList.includes("First Light") || savedList.includes("Open Water"))
+    throw new Error("Export should contain only tracks in the open playlist");
+  await page.getByRole("button", { name: /^All tracks/ }).click();
   await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0].setSize(1100, 720),
   );
@@ -750,6 +776,11 @@ let app;
   });
   await app.close();
   page = await launch();
+  await expect(folderShortcuts().getByRole("button", { name: /^Crate Relay/ })).toBeVisible();
+  await folderShortcuts()
+    .getByRole("button", { name: "Remove shortcut to Crate Relay", exact: true })
+    .click();
+  await expect(folderShortcuts()).toHaveCount(0);
   await expect(page.locator(".graph-card")).toHaveCount(8);
   await expect(page.locator(".graph-name strong").first()).toHaveText(
     titles[0],
@@ -900,6 +931,7 @@ let app;
         passed: true,
         artifacts: base,
         checks: [
+          "Folders opens first; folder shortcuts open directly, persist and can be removed",
           "synthetic import",
           "tutorial clicks operate real controls; demo returns to saved database",
           "all-pool planning",

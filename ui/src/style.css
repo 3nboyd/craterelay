@@ -1351,15 +1351,40 @@ button:hover:not(:disabled) {
   flex-direction: row;
   align-items: center;
 }
+.export-fields {
+  min-width: 0;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+.export-fields:last-child {
+  margin-bottom: 0;
+}
+.export-fields legend {
+  margin-bottom: 8px;
+  color: var(--muted, #a2b58e);
+  font-size: 12px;
+}
+.export-source,
 .export-option {
   display: flex !important;
   flex-direction: row !important;
   align-items: center;
-  gap: 13px !important;
+  gap: 10px !important;
   border: 1px solid #30343c;
   border-radius: 7px;
-  padding: 14px;
-  margin: 0 0 9px !important;
+  padding: 8px 10px;
+  margin: 0 0 5px !important;
+}
+.export-source > span,
+.export-option > strong {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.export-source small {
+  color: var(--muted, #a2b58e);
+  white-space: nowrap;
 }
 .export-option.active {
   border-color: #30343c;
@@ -1369,15 +1394,6 @@ button:hover:not(:disabled) {
   font-size: 14px;
   color: #a4abb6;
   font-weight: 550;
-}
-.export-option p {
-  font-size: 12px;
-  color: #a4abb6;
-  margin-top: 5px;
-  line-height: 1.6;
-}
-.export-option > div {
-  flex: 1;
 }
 .tag {
   font-size: 11px;
@@ -2297,9 +2313,11 @@ input[type="range"] {
   color: #abbdd4;
   font-size: 12px;
 }
+.export-source,
 .export-option {
   border-color: #3f4b3a;
 }
+.export-source:has(input:checked),
 .export-option.active {
   background: #2b3624;
   border-color: #6b874d;
@@ -2307,10 +2325,6 @@ input[type="range"] {
 .export-option strong {
   color: #d0e8b8;
   font-size: 15px;
-}
-.export-option p {
-  font-size: 13px;
-  color: #a2b58e;
 }
 .tag {
   background: #303b28;
@@ -4040,6 +4054,40 @@ input[type="checkbox"]:checked:after {
 }
 .database-switch:hover {
   background: #2e3c27;
+}
+.database-menu-row {
+  display: flex;
+}
+.database-menu-row button,
+.database-menu-hide {
+  border-radius: 4px;
+  padding: 8px 10px;
+  color: #e0e8d9;
+  font-size: 12px;
+}
+.database-menu-row button:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.database-menu-row button:last-child {
+  flex-shrink: 0;
+}
+.database-menu-row button:disabled {
+  color: #b4c1a9;
+}
+.database-menu-row button:enabled:is(:hover, :focus-visible),
+.database-menu-hide:is(:hover, :focus-visible) {
+  background: #374735;
+}
+.database-menu-hide {
+  display: block;
+  width: calc(100% - 10px);
+  margin-left: 10px;
+  text-align: left;
 }
 .database-candidates {
   display: flex;

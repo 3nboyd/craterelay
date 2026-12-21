@@ -124,6 +124,7 @@ export function App() {
     y: number;
   } | null>(null);
   const [switchingDatabase, setSwitchingDatabase] = useState(false);
+  const [showHiddenDatabases, setShowHiddenDatabases] = useState(false);
   const [tutorial, setTutorial] = useState(false);
   const [view, setView] = useState<"workspace" | "settings">("workspace");
   const player = usePreview(preferences.previewStart);
@@ -143,12 +144,39 @@ export function App() {
     >(null),
     [inspect, setInspect] = useState<Track | null>(null);
   const [scope, setScope] = useState("all"),
-    [sourceTab, setSourceTab] = useState<"lists" | "folders">("lists"),
+    [sourceTab, setSourceTab] = useState<"lists" | "folders">("folders"),
     [sourceSearch, setSourceSearch] = useState(""),
     [query, setQuery] = useState(""),
     [limit, setLimit] = useState(80),
     [sort, setSort] = useState("source"),
     [metadataFilter, setMetadataFilter] = useState("all");
+  const [folderShortcuts, setFolderShortcuts] = useState<
+    Record<string, string[]>
+  >(() => {
+    try {
+      const saved = JSON.parse(
+        localStorage.getItem("crate.folderShortcuts") || "{}",
+      );
+      return Object.fromEntries(
+        Object.entries(saved).filter(
+          (entry): entry is [string, string[]] =>
+            Array.isArray(entry[1]) &&
+            entry[1].every(
+              (scope) => typeof scope === "string" && scope.startsWith("folder:"),
+            ),
+        ),
+      );
+    } catch {
+      return {};
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("crate.folderShortcuts", JSON.stringify(folderShortcuts));
+    } catch {
+      /* Shortcuts remain available for this session. */
+    }
+  }, [folderShortcuts]);
   const [sideScope, setSideScope] = useState("running"),
     [sideSort, setSideSort] = useState("source"),
     [sideFilter, setSideFilter] = useState("all"),
@@ -297,7 +325,13 @@ export function App() {
     };
   }, []);
   useEffect(() => {
-    if (!ready || !window.crate || demo || !loadedRealLibrary.current) return;
+    if (
+      !ready ||
+      !window.crate ||
+      demo ||
+      !loadedRealLibrary.current ||
+      (!library.activeLibraryId && library.libraries?.some((profile) => profile.hidden))
+    ) return;
     const serial = ++currentSave.current;
     setSaveState("Saving…");
     saveQueue.current = saveQueue.current
@@ -315,7 +349,7 @@ export function App() {
           notify(err(e));
         }
       });
-  }, [workspace, ready, demo]);
+  }, [workspace, ready, demo, library.activeLibraryId, library.libraries]);
   function change(
     next: Workspace | ((w: Workspace) => Workspace),
     undo = true,
@@ -874,6 +908,20 @@ export function App() {
     setMetadataFilter("all");
     rememberSource(source);
   }
+  const shortcutLibrary = demo ? null : library.activeLibraryId;
+  function toggleFolderShortcut(source: string) {
+    if (!shortcutLibrary || !source.startsWith("folder:") || !validSource(source))
+      return;
+    setFolderShortcuts((current) => {
+      const shortcuts = current[shortcutLibrary] ?? [];
+      return {
+        ...current,
+        [shortcutLibrary]: shortcuts.includes(source)
+          ? shortcuts.filter((item) => item !== source)
+          : [...shortcuts, source],
+      };
+    });
+  }
   function openSideSource(source: string) {
     if (!validSource(source)) return;
     setSideTabs((current) =>
@@ -1109,15 +1157,26 @@ export function App() {
       )[format] || format
     );
   }
-  async function switchDatabase(libraryId: string) {
+  async function switchDatabase(libraryId: string, hidden?: boolean) {
     if (!window.crate || switchingDatabase) return;
     setSwitchingDatabase(true);
     try {
       await saveQueue.current;
-      const data = await window.crate.switchLibrary(libraryId);
+      const data = hidden === undefined
+        ? await window.crate.switchLibrary(libraryId)
+        : await window.crate.setLibraryHidden(libraryId, hidden);
+      loadedRealLibrary.current = true;
+      if (hidden !== undefined && (demo || data.activeLibraryId === library.activeLibraryId)) {
+        setLibrary((current) => ({
+          ...current,
+          libraries: data.libraries,
+          activeLibraryId: data.activeLibraryId,
+        }));
+        notify(hidden ? "Database hidden" : "Database restored");
+        return;
+      }
       player.stop();
       clearArtworkCache();
-      loadedRealLibrary.current = true;
       setLibrary(data);
       setWorkspace(unrestricted(data.workspace || emptyWorkspace(preferences)));
       setDemo(false);
@@ -1129,7 +1188,8 @@ export function App() {
       setSideScope("running");
       setInspect(null);
       setLibraryMenu(null);
-      notify("Database switched. Your other database and set are saved.");
+      if (!data.activeLibraryId) setSaveState("Choose a database");
+      notify(hidden === undefined ? "Database switched" : hidden ? "Database hidden" : "Database restored");
     } catch (error) {
       notify(err(error));
     } finally {
@@ -1254,12 +1314,13 @@ export function App() {
     }
   }
   function openExport() {
-    const candidate = workspace.draft.length
-      ? undefined
-      : collection?.trackIds.length
-        ? collection
-        : library.collections.find((list) => list.trackIds.length);
-    setExportCollectionId(candidate?.id || "");
+    const listId = collection?.trackIds.length ? collection.id : "";
+    if (!workspace.draft.length && !listId) {
+      notify("Add songs to the set or open a playlist to export.");
+      return;
+    }
+    const candidate = workspace.draft.length ? "" : listId;
+    setExportCollectionId(candidate);
     if (candidate && exportFormat === "json") setExportFormat("txt");
     setModal("export");
   }
@@ -1339,6 +1400,11 @@ export function App() {
     update();
     return () => observer.disconnect();
   }, [view, demo, player.track]);
+  const databaseProfiles = library.libraries || [];
+  const visibleDatabases = databaseProfiles.filter((profile) => !profile.hidden);
+  const hiddenDatabases = databaseProfiles.filter((profile) => profile.hidden);
+  const databaseLabel = (profile: (typeof databaseProfiles)[number]) =>
+    `${databaseFormat(profile.format)} · ${profile.name}${databaseProfiles.filter((p) => p.name === profile.name && p.format === profile.format).length > 1 ? " · " + new Date(profile.importedAt).toLocaleTimeString() : ""}`;
   return (
     <div
       ref={shellRef}
@@ -1360,6 +1426,7 @@ export function App() {
           disabled={switchingDatabase}
           onClick={(event) => {
             const r = event.currentTarget.getBoundingClientRect();
+            setShowHiddenDatabases(false);
             setDatabaseMenu({ x: r.left, y: r.bottom });
           }}
         >
@@ -1423,16 +1490,16 @@ export function App() {
         </button>
         <div className="source-tabs">
           <button
-            className={sourceTab === "lists" ? "active" : ""}
-            onClick={() => setSourceTab("lists")}
-          >
-            Lists <span>{library.collections.length}</span>
-          </button>
-          <button
             className={sourceTab === "folders" ? "active" : ""}
             onClick={() => setSourceTab("folders")}
           >
             Folders
+          </button>
+          <button
+            className={sourceTab === "lists" ? "active" : ""}
+            onClick={() => setSourceTab("lists")}
+          >
+            Lists <span>{library.collections.length}</span>
           </button>
         </div>
         <div className="source-search">
@@ -1453,6 +1520,10 @@ export function App() {
             scope={scope}
             onOpen={openMainSource}
             onDragStart={startSourceDrag}
+            shortcutScopes={
+              shortcutLibrary ? folderShortcuts[shortcutLibrary] : undefined
+            }
+            onToggleShortcut={shortcutLibrary ? toggleFolderShortcut : undefined}
           />
         </div>
       </aside>
@@ -1561,7 +1632,7 @@ export function App() {
                   className="button primary"
                   disabled={
                     !workspace.draft.length &&
-                    !library.collections.some((list) => list.trackIds.length)
+                    !collection?.trackIds.length
                   }
                   onClick={openExport}
                 >
@@ -1847,11 +1918,27 @@ export function App() {
             y={databaseMenu.y}
             onClose={() => setDatabaseMenu(null)}
             actions={[
-              ...(library.libraries || []).map((profile) => ({
-                label: `${databaseFormat(profile.format)} · ${profile.name}${(library.libraries || []).filter((p) => p.name === profile.name && p.format === profile.format).length > 1 ? " · " + new Date(profile.importedAt).toLocaleTimeString() : ""}`,
+              ...visibleDatabases.map((profile) => ({
+                id: profile.id,
+                label: databaseLabel(profile),
                 onSelect: () => switchDatabase(profile.id),
                 disabled: !demo && profile.id === library.activeLibraryId,
+                secondary: {
+                  label: "Hide database",
+                  onSelect: () => switchDatabase(profile.id, true),
+                },
               })),
+              ...(hiddenDatabases.length ? [{
+                label: `Hidden databases (${hiddenDatabases.length})`,
+                onSelect: () => setShowHiddenDatabases(!showHiddenDatabases),
+                keepOpen: true,
+                expanded: showHiddenDatabases,
+              }] : []),
+              ...(showHiddenDatabases ? hiddenDatabases.map((profile) => ({
+                id: profile.id,
+                label: `Restore ${databaseLabel(profile)}`,
+                onSelect: () => switchDatabase(profile.id, false),
+              })) : []),
               {
                 label: "Import another database",
                 onSelect: () => setModal("import"),
@@ -1966,96 +2053,67 @@ export function App() {
       {modal === "export" && (
         <Modal title="Export playlist" onClose={() => setModal(null)}>
           <div className="modal-body">
-            <label>
-              Playlist
-              <select
-                value={exportCollectionId}
-                disabled={busy}
-                onChange={(event) => {
-                  const id = event.currentTarget.value;
-                  setExportCollectionId(id);
-                  if (id && exportFormat === "json") setExportFormat("txt");
-                }}
-              >
-                <option value="">Current set ({workspace.draft.length})</option>
-                {library.collections
-                  .filter((list) => list.trackIds.length)
-                  .map((list) => (
-                    <option key={list.id} value={list.id}>
-                      {[list.group, list.name].filter(Boolean).join(" / ")} (
-                      {list.trackIds.length})
-                    </option>
-                  ))}
-              </select>
-            </label>
-            {[
-              [
-                "txt",
-                "Numbered text list",
-                "A simple numbered artist — title list.",
-              ],
-              [
-                "csv",
-                "CSV track list",
-                "Spreadsheet with track order, metadata and file paths.",
-              ],
-              [
-                "m3u8",
-                "Universal playlist",
-                "A path-based playlist for compatible DJ software.",
-              ],
-              [
-                "rekordbox",
-                "Rekordbox / CDJ handoff",
-                "Import the XML playlist into rekordbox and export it to a compatible player USB.",
-              ],
-              [
-                "vdjfolder",
-                "VirtualDJ list",
-                "Copy the file into your VirtualDJ MyLists folder.",
-              ],
-              [
-                "crate",
-                "Serato crate",
-                  "For tracks on one drive. With Serato closed, copy into that drive’s _Serato_/Subcrates folder.",
-              ],
-              [
-                "json",
-                "Crate Relay project",
-                "Keep anchors, locks and your set brief.",
-              ],
-            ]
-              .filter(([value]) => value !== "json" || !exportCollectionId)
-              .map(([value, title, description]) => (
-                <label
-                  className={`export-option ${exportFormat === value ? "active" : ""}`}
-                  key={value}
-                >
+            <fieldset className="export-fields">
+              <legend>Playlist</legend>
+              {workspace.draft.length > 0 && (
+                <label className="export-source">
                   <input
                     type="radio"
-                    name="format"
-                    checked={exportFormat === value}
+                    name="export-source"
+                    checked={!exportCollectionId}
+                    disabled={busy}
+                    onChange={() => setExportCollectionId("")}
+                  />
+                  <span>Current set</span>
+                  <small>{workspace.draft.length} tracks</small>
+                </label>
+              )}
+              {collection && collection.trackIds.length > 0 && (
+                <label className="export-source">
+                  <input
+                    type="radio"
+                    name="export-source"
+                    checked={exportCollectionId === collection.id}
                     disabled={busy}
                     onChange={() => {
-                      setExportFormat(value);
+                      setExportCollectionId(collection.id);
+                      if (exportFormat === "json") setExportFormat("txt");
                     }}
                   />
-                  <div>
-                    <strong>{title}</strong>
-                    <p>{description}</p>
-                  </div>
-                  <span className="tag">
-                    .{value === "rekordbox" ? "xml" : value}
-                  </span>
+                  <span>{collection.name}</span>
+                  <small>{collection.trackIds.length} tracks</small>
                 </label>
-              ))}
-            {["m3u8", "vdjfolder", "crate", "rekordbox"].includes(
-              exportFormat,
-            ) && (
-              <p className="notice">
-                Keep the referenced audio accessible at its current paths.
-              </p>
-            )}
+              )}
+            </fieldset>
+            <fieldset className="export-fields">
+              <legend>File format</legend>
+              {[
+                ["txt", "Numbered text list", "txt"],
+                ["csv", "CSV track list", "csv"],
+                ["m3u8", "Universal playlist", "m3u8"],
+                ["rekordbox", "Rekordbox / CDJ handoff", "xml"],
+                ["vdjfolder", "VirtualDJ list", "vdjfolder"],
+                ["crate", "Serato crate", "crate"],
+                ["json", "Crate Relay project", "json"],
+              ]
+                .filter(([value]) => value !== "json" || !exportCollectionId)
+                .map(([value, title, extension]) => (
+                  <label
+                    className={`export-option ${exportFormat === value ? "active" : ""}`}
+                    key={value}
+                  >
+                    <input
+                      type="radio"
+                      name="format"
+                      checked={exportFormat === value}
+                      disabled={busy}
+                      onChange={() => setExportFormat(value)}
+                    />
+                    <strong>{title}</strong>
+                    <span className="tag">.{extension}</span>
+                  </label>
+                ))}
+            </fieldset>
           </div>
           <footer>
             <button

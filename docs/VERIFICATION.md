@@ -1,4 +1,4 @@
-# Verification — 0.9.0
+# Verification — 0.9.1
 
 Checked December 20, 2026 on Apple Silicon macOS. All public screenshots use fictional tracks. Personal catalogs and music are not needed for these checks.
 
@@ -6,7 +6,7 @@ Checked December 20, 2026 on Apple Silicon macOS. All public screenshots use fic
 
 | Command                                   | Result                                                                                                                                                                                 |
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm test`                                | 94 passing Python tests, including Serato 4, Engine playlist identity, local snapshots, saved-list exports and source-drive protection across library switches |
+| `npm test`                                | 95 passing Python tests, including Serato 4, Engine playlist identity, local snapshots, saved-list exports and source-drive protection across library switches |
 | `npm run test:ui-models`                  | 7 passing tests for stable group moves, constraints, act markers and key mappings                                                                                                      |
 | `npm run test:audio`                      | 2 passing streaming/range tests                                                                                                                                                        |
 | `npm run test:projects`                   | 6 passing tests for project targets, recovery, external edits, source-file protection, bindings and byte limits                                                                        |
@@ -14,8 +14,8 @@ Checked December 20, 2026 on Apple Silicon macOS. All public screenshots use fic
 | `npm run test:files`                      | Native File commands, default folder, autosave, recovery, Save As, Open and restart bindings                                                                                           |
 | `npm run test:layout`                     | Folder alignment, pointer and keyboard resizing, Sideview collapse, trash/Undo and nonoverlapping set cards                                                                            |
 | `npm run build`                           | TypeScript and production UI build pass                                                                                                                                                |
-| `npm run test:databases`                  | Synthetic Serato, Engine and Pioneer imports, USB-folder discovery, independent database sets/restart, XML handoff and unchanged source hashes                                         |
-| `npm run test:release`                    | Isolated Electron walkthrough passes                                                                                                                                                   |
+| `npm run test:databases`                  | Synthetic Serato, Engine and Pioneer imports, USB-folder discovery, independent database sets, hide and restore across restart, XML handoff and unchanged source hashes                                         |
+| `npm run test:release`                    | Isolated Electron walkthrough covers persistent folder shortcuts and exporting the open playlist                                                                                                                                                   |
 | `npm run test:preview`                    | Generated local WAV plays from its midpoint, pauses and resumes                                                                                                                        |
 
 The desktop walkthrough also checks interactive tutorial clicks and left/right navigation reaching real controls, entering/exiting demo without changing the saved catalog, timestamped autosave, and that the side Running order matches the saved set, sidebar list drops route to either browser or the set with confirmation for nonempty sets, bottom side tabs can be opened and removed, and live group drag previews without saving on hover, canceled drags, one-step Undo, multi-selection right-click actions, all three library layouts with at least four main tiles per row, no side search or native dropdowns, and source selection through the left sidebar, global key-notation toggling and color stability, persisted display preferences, and the accent-colored Generate button at the bottom right.

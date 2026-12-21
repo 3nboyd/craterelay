@@ -183,6 +183,24 @@ let app;
   page = await launch();
   await switchTo("Serato");
   await expect(page.locator(".graph-card")).toHaveCount(2);
+  const switcher = page.getByRole("button", { name: "Switch database", exact: true });
+  await switcher.click();
+  await page.getByRole("menuitem", { name: /^Options for Serato/ }).click();
+  await page.screenshot({
+    path: path.join(base, "database-hide.png"),
+    animations: "disabled",
+  });
+  await page.getByRole("menuitem", { name: "Hide database", exact: true }).click();
+  await expect(switcher).not.toContainText("Serato");
+  await app.close();
+  app = undefined;
+  page = await launch();
+  await page.getByRole("button", { name: "Switch database", exact: true }).click();
+  await expect(page.getByRole("menuitem", { name: /^Serato/ })).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "Hidden databases (1)", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Restore Serato/ }).click();
+  await switchTo("Serato");
+  await expect(page.locator(".graph-card")).toHaveCount(2);
   for (let i = 0; i < sources.length; i++) {
     if (
       crypto
@@ -205,6 +223,7 @@ let app;
           "tempo and key through native IPC",
           "database switching retains independent sets",
           "cold restart preserves profiles",
+          "hide and restore preserves database and set across restart",
           "Rekordbox XML handoff export",
           "source hashes unchanged",
           "no renderer errors",

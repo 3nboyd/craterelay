@@ -161,6 +161,7 @@ export type DatabaseProfile = {
   name: string;
   format: string;
   importedAt: string;
+  hidden?: boolean;
 };
 export type Library = {
   libraries?: DatabaseProfile[];
@@ -200,6 +201,7 @@ export type Bridge = {
     folder: string,
   ) => Promise<{ name: string; path: string; format: string }[]>;
   switchLibrary: (libraryId: string) => Promise<Library>;
+  setLibraryHidden: (libraryId: string, hidden: boolean) => Promise<Library>;
   importLibrary: (options: {
     filePath: string;
     listsPath?: string;

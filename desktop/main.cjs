@@ -293,6 +293,17 @@ function register() {
     artworkCache.clear();
     return request("switchLibrary", { libraryId });
   });
+  handle("setLibraryHidden", (libraryId, hidden) => {
+    if (
+      typeof libraryId !== "string" ||
+      !/^[a-f0-9]{24}$/.test(libraryId) ||
+      typeof hidden !== "boolean"
+    ) {
+      throw new Error("Invalid database selection.");
+    }
+    artworkCache.clear();
+    return request("setLibraryHidden", { libraryId, hidden });
+  });
   handle("selectLists", async () => {
     const result = await dialog.showOpenDialog(window, {
       title: "Choose VirtualDJ MyLists",

@@ -1,6 +1,13 @@
 name: Desktop packages
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Existing draft release tag to receive the installers'
+        type: string
+        default: ''
+permissions:
+  contents: read
 jobs:
   desktop:
     strategy:
@@ -36,3 +43,62 @@ jobs:
             release/*.dmg
             release/*.exe
           if-no-files-found: error
+  upload-release:
+    if: inputs.release_tag != ''
+    needs: desktop
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: desktop-assets-${{ inputs.release_tag }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: crate-relay-*
+          path: installers
+      - name: Upload installers to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        shell: bash
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo 'Release tag must be in vMAJOR.MINOR.PATCH form.' >&2
+            exit 1
+          fi
+
+          tag_object=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq '.object')
+          if [[ $(jq -r '.type' <<<"$tag_object") == tag ]]; then
+            tag_sha=$(jq -r '.sha' <<<"$tag_object")
+            tag_object=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_sha" --jq '.object')
+          fi
+          if ! jq -e --arg build_sha "$GITHUB_SHA" '.type == "commit" and .sha == $build_sha' <<<"$tag_object" > /dev/null; then
+            echo 'The release tag must point to this workflow run’s commit.' >&2
+            exit 1
+          fi
+
+          draft=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')
+          if [[ "$draft" != true ]]; then
+            echo 'A draft release must exist for the tag.' >&2
+            exit 1
+          fi
+
+          version=${RELEASE_TAG#v}
+          shopt -s nullglob
+          mac_files=(installers/crate-relay-mac/*"$version"*.dmg)
+          win_files=(installers/crate-relay-win/*"$version"*.exe)
+          if (( ${#mac_files[@]} != 1 || ${#win_files[@]} != 1 )); then
+            echo 'Expected one macOS installer and one Windows installer for this release.' >&2
+            exit 1
+          fi
+
+          mac_name="Crate-Relay-$version-mac-arm64.dmg"
+          win_name="Crate-Relay-$version-win-x64.exe"
+          mv -- "${mac_files[0]}" "installers/$mac_name"
+          mv -- "${win_files[0]}" "installers/$win_name"
+          cd installers
+          sha256sum -- "$mac_name" "$win_name" > SHA256SUMS.txt
+          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            "$mac_name" "$win_name" SHA256SUMS.txt

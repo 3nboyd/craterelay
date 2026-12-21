@@ -104,6 +104,7 @@ let app;
   await expect(
     page.getByRole("region", { name: "Sideview", exact: true }),
   ).toBeVisible();
+  await page.getByRole("button", { name: /^Lists/ }).click();
   await page.locator(".source-item").filter({ hasText: "Dawn crate" }).click();
   await expect(
     page

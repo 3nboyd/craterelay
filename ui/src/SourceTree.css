@@ -21,6 +21,32 @@
   background: #2c3b29;
   border-radius: 5px;
 }
+.source-shortcuts {
+  margin: 0 0 8px;
+  padding: 0 0 6px;
+  border-bottom: 1px solid #34463a;
+}
+.source-bookmark {
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  color: #91a286;
+  background: transparent;
+  border-radius: 4px;
+}
+.source-bookmark:hover,
+.source-bookmark.active {
+  color: #d7edab;
+  background: #2c3930;
+}
+.source-bookmark:focus-visible {
+  outline: 1px solid #b9d87e;
+}
+.source-shortcut-row .source-tree-label {
+  padding-left: 22px !important;
+}
 .source-tree .source-disclosure,
 .source-disclosure-space {
   flex: 0 0 18px;

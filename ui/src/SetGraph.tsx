@@ -365,8 +365,7 @@ export function SetGraph({
           </svg>
           {!entries.length && (
             <div className="empty-graph">
-              <h3>Your set starts here</h3>
-              <p>Add selected songs or drag them up from your library.</p>
+              <h3>Add songs to display them here</h3>
             </div>
           )}
           {renderedNodes.map(({ entry, track, index, x, y, act: actNumber }) =>

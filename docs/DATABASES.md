@@ -2,6 +2,10 @@
 
 Crate Relay imports read-only snapshots into its own local catalog. Use **Import library → Find databases on a USB or folder**, then choose a detected software database. The sidebar database button switches between imported copies. Each copy keeps its own tracks, lists, set, anchors and located-audio overrides. Importing again creates another copy; it does not discard the previous set.
 
+To tuck away a database, open its three-dot menu in the switcher and choose **Hide database**. Restore it from **Hidden databases**. Hiding preserves the local copy and its set.
+
+In **Folders**, use a folder's shortcut icon to pin it above the tree. Click the shortcut to open that folder directly. Each database keeps its own shortcuts.
+
 | Source    | Read support                                                           | Limits                                                                                                                                                                     |
 | --------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | VirtualDJ | Browser CSV/TSV, database XML, companion MyLists                       | Existing path-based import; no title guesses                                                                                                                               |
@@ -15,7 +19,7 @@ Native SQLite opens with `mode=ro&immutable=1` and query-only mode, and never cr
 
 ## Export a set or list
 
-Choose your running order or an imported playlist in **Export**. Exports reference existing audio paths, including path mappings and located files. Keep the source media available when opening the exported list.
+Open a playlist in the main browser to make it available in **Export**, alongside your current set. Exports reference existing audio paths, including path mappings and located files. Keep the source media available when opening the exported list.
 
 | Destination | File and next step |
 | --- | --- |
