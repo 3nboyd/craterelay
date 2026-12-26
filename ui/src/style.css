@@ -4299,3 +4299,112 @@ input[type="checkbox"]:checked:after {
 .compact-workspace .settings-page {
   padding: 16px;
 }
+
+.set-area {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+.set-area.has-suggestions {
+  grid-template-columns: minmax(0, 1fr) clamp(225px, 25%, 320px);
+  gap: 8px;
+}
+.graph-fit {
+  flex-shrink: 0;
+  color: #d1e9b1;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.set-generate-bar .engine-button.up-to-date {
+  background: #30452b;
+  border-color: #627d4d;
+  color: #e1efce;
+}
+.set-generate-bar .engine-button.up-to-date:hover {
+  background: #3d5435;
+}
+.harmony-suggestions {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid #465744;
+  border-radius: 6px;
+  background: #1d2925;
+}
+.harmony-suggestions header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 9px 6px 12px;
+  border-bottom: 1px solid #40503e;
+}
+.harmony-suggestions h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.harmony-help {
+  position: relative;
+}
+.harmony-help [role="tooltip"] {
+  display: none;
+  pointer-events: none;
+  position: absolute;
+  z-index: 6;
+  top: 100%;
+  right: 0;
+  width: 205px;
+  padding: 9px;
+  border: 1px solid #61755a;
+  border-radius: 5px;
+  background: #25332e;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.harmony-help:hover [role="tooltip"],
+.harmony-help:focus-within [role="tooltip"] {
+  display: block;
+}
+.harmony-suggestions ul {
+  margin: 0;
+  padding: 0 9px;
+  overflow: auto;
+  list-style: none;
+}
+.harmony-suggestions li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0;
+  border-bottom: 1px solid #3a4a3e;
+}
+.suggested-track {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.suggested-track > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.suggested-track strong {
+  font-size: 13px;
+}
+.suggested-track span {
+  color: #b2c2b1;
+  font-size: 11px;
+}
+.harmony-actions {
+  display: flex;
+  gap: 4px;
+}
+.harmony-actions .button {
+  padding: 4px 6px;
+  font-size: 11px;
+}
+.launch-actions {
+  flex-wrap: wrap;
+  padding: 16px;
+}

@@ -67,6 +67,15 @@ let app;
       env,
     });
     const page = await app.firstWindow();
+    await page.getByRole("dialog", { name: "Open a set" })
+      .getByRole("button", { name: "Close dialog" }).click();
+    await app.evaluate(({ dialog }) => {
+      const showMessageBox = dialog.showMessageBox.bind(dialog);
+      dialog.showMessageBox = (window, options) =>
+        options?.message === "Save this set before closing?"
+          ? Promise.resolve({ response: 1 })
+          : showMessageBox(window, options);
+    });
     page.on("pageerror", (e) => errors.push(e.message));
     await expect(page.getByText(/^Auto saved at /)).toBeVisible();
     return page;
@@ -922,6 +931,46 @@ let app;
     .toBeGreaterThanOrEqual(8);
   if (!(await layout()).fullCards)
     throw new Error("Minimum window clips compact cards");
+  const harmonySource = path.join(base, "harmony.xml");
+  await fs.writeFile(harmonySource, `<VirtualDJ_Database>${[
+    ["Warmup", "C"], ["Main", "C"], ["Outro", "C"], ["Curveball", "F#"],
+  ].map(([title, key], i) =>
+    `<Song FilePath="/fictional/harmony/${i}.mp3"><Tags Title="${title}" Author="Artist ${i}"/><Infos SongLength="240"/><Scan Bpm="0.5" Key="${key}"/></Song>`,
+  ).join("")}</VirtualDJ_Database>`);
+  await app.evaluate(({ dialog }, file) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
+  }, harmonySource);
+  await page.evaluate(async () => {
+    const filePath = await window.crate.selectDatabase();
+    await window.crate.importLibrary({ filePath, pathMappings: [] });
+  });
+  await app.close();
+  page = await launch();
+  const generate = page.getByRole("button", { name: "Generate", exact: true });
+  const suggestions = page.getByRole("complementary", { name: "Suggested cuts" });
+  await generate.click();
+  await expect(suggestions).toContainText("Curveball");
+  await page.screenshot({ path: path.join(base, "harmony-suggestions.png"), animations: "disabled" });
+  await expect(page.locator(".graph-fit")).toHaveCount(4);
+  await expect(page.locator(".graph-fit").filter({ hasText: "100 fit" }).first()).toBeVisible();
+  await suggestions.getByRole("button", { name: "Why these tracks are suggested" }).hover();
+  await expect(suggestions.getByRole("tooltip")).toBeVisible();
+  await suggestions.getByRole("button", { name: "Keep Curveball as a priority track" }).click();
+  await expect(suggestions).toHaveCount(0);
+  await generate.click();
+  await expect(page.getByRole("status")).toContainText("Generated 4 tracks");
+  await expect(suggestions).toHaveCount(0);
+  await page.locator(".graph-card").filter({ hasText: "Curveball" }).click({ button: "right" });
+  await page.getByRole("menuitemcheckbox", { name: "Remove priority" }).click();
+  await generate.click();
+  await expect(suggestions).toContainText("Curveball");
+  await suggestions.getByRole("button", { name: "Remove Curveball from the set" }).click();
+  await expect(page.locator(".graph-card")).toHaveCount(3);
+  await expect(generate).not.toHaveClass(/up-to-date/);
+  await generate.click();
+  await expect(page.getByRole("status")).toContainText("Generated 3 tracks");
+  await expect(suggestions).toHaveCount(0);
+  await expect(page.locator(".graph-fit").filter({ hasText: "100 fit" })).toHaveCount(3);
   if (errors.length) throw new Error(errors.join("\n"));
   await app.close();
   app = undefined;
@@ -970,6 +1019,7 @@ let app;
           "icon view/sort/filter menus",
           "graph has no vertical scrollbar",
           "complete card bounds",
+          "Harmony Fit scores, priority Keep, right-click priority removal, and cut then regenerate",
           "no renderer errors",
         ],
       },

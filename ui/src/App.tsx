@@ -43,6 +43,7 @@ import type { MouseEvent as ReactMouseEvent } from "react";
 import { SettingsPage } from "./SettingsPage";
 import { clearArtworkCache } from "./Artwork";
 import { Modal } from "./Modal";
+import { HarmonySuggestions } from "./HarmonySuggestions";
 import { ImportDialog } from "./ImportDialog";
 import { TrackDialog } from "./TrackDialog";
 import { demoTracks, demoLists } from "./demo";
@@ -71,6 +72,15 @@ function unrestricted(w: Workspace): Workspace {
       },
     ),
   };
+}
+function hasSet(workspace: Workspace) {
+  return Boolean(
+    workspace.draft.length ||
+    workspace.selectedIds.length ||
+    workspace.mustPlay.length ||
+    workspace.banned.length ||
+    (workspace.name.trim() && workspace.name !== "Untitled set"),
+  );
 }
 function rememberedWidth(key: string, fallback: number) {
   try {
@@ -139,6 +149,7 @@ export function App() {
     [ready, setReady] = useState(false),
     [demo, setDemo] = useState(false),
     [saveState, setSaveState] = useState("Opening…");
+  const [launchChooser, setLaunchChooser] = useState(false);
   const [modal, setModal] = useState<
       "import" | "export" | "report" | "help" | null
     >(null),
@@ -310,6 +321,7 @@ export function App() {
             ),
           );
           setSaveState("Loaded");
+          setLaunchChooser(true);
           setReady(true);
         }
       })
@@ -327,6 +339,7 @@ export function App() {
   useEffect(() => {
     if (
       !ready ||
+      launchChooser ||
       !window.crate ||
       demo ||
       !loadedRealLibrary.current ||
@@ -338,18 +351,22 @@ export function App() {
       .catch(() => {})
       .then(async () => {
         try {
-          const saved = await window.crate!.save(workspace);
+          const saved = await window.crate!.save(workspace, { createProject: hasSet(workspace) });
           if (saved.warning) notify(saved.warning);
           if (serial === currentSave.current)
-            setSaveState(
-              `Auto saved at ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" })}`,
+            setSaveState(saved.warning
+              ? "Set file needs attention"
+              : `Auto saved at ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" })}`,
             );
         } catch (e) {
           setSaveState("Could not save");
           notify(err(e));
         }
       });
-  }, [workspace, ready, demo, library.activeLibraryId, library.libraries]);
+  }, [workspace, ready, launchChooser, demo, library.activeLibraryId, library.libraries]);
+  useEffect(() => {
+    window.crate?.setClosePrompt?.(ready && !demo && hasSet(workspace));
+  }, [ready, demo, workspace]);
   function change(
     next: Workspace | ((w: Workspace) => Workspace),
     undo = true,
@@ -544,10 +561,28 @@ export function App() {
     if (next.has(id)) next.delete(id);
     else next.add(id);
     const other = rule === "mustPlay" ? "banned" : "mustPlay";
+    if (rule === "mustPlay" && next.has(id)) {
+      markPriority([id]);
+      return;
+    }
     patch({
       [rule]: [...next],
       [other]: workspace[other].filter((t) => t !== id),
     });
+  }
+  function markPriority(ids: string[]) {
+    const chosen = new Set(ids);
+    change((current) => ({
+      ...current,
+      mustPlay: [...new Set([...current.mustPlay, ...ids])],
+      banned: current.banned.filter((id) => !chosen.has(id)),
+      plan: current.plan && {
+        ...current.plan,
+        cutSuggestions: current.plan.cutSuggestions?.filter(
+          ({ trackId }) => !chosen.has(trackId),
+        ),
+      },
+    }));
   }
   function editDraft(next: Entry[]) {
     const before = workspace.draft;
@@ -668,7 +703,7 @@ export function App() {
       return true;
     return editDraft(next);
   }
-  function removeEntries(ids: string[]) {
+  function removeEntries(ids: string[], suggested = false) {
     const chosen = new Set(ids),
       before = workspace.draft;
     const next = before
@@ -688,7 +723,10 @@ export function App() {
           ),
         };
       });
-    patch({ draft: next });
+    patch(suggested
+      ? { draft: next, selectedIds: next.map((entry) => entry.trackId) }
+      : { draft: next });
+    if (suggested) notify("Track removed. Generate to optimize the remaining set.");
     setSetSelection(
       (current) => new Set([...current].filter((id) => !chosen.has(id))),
     );
@@ -704,10 +742,7 @@ export function App() {
       return;
     }
     if (action === "mustPlay") {
-      patch({
-        mustPlay: [...new Set([...workspace.mustPlay, ...ids])],
-        banned: workspace.banned.filter((id) => !chosen.has(id)),
-      });
+      markPriority(ids);
       return;
     }
     patch({
@@ -1059,7 +1094,17 @@ export function App() {
         label: "Clear section preference",
         onSelect: () => bulkSet(ids, "section:clear"),
       },
-      { label: "Must play selected", onSelect: () => bulkSet(ids, "mustPlay") },
+      ids.every((id) => must.has(id))
+        ? {
+            label: "Remove priority",
+            onSelect: () => patch({
+              mustPlay: workspace.mustPlay.filter((id) => !chosen.has(id)),
+            }),
+          }
+        : {
+            label: ids.length === 1 ? "Make priority track" : "Mark selected as priority",
+            onSelect: () => markPriority(ids),
+          },
       {
         label: "Exclude from planning",
         onSelect: () =>
@@ -1277,6 +1322,7 @@ export function App() {
           score: result.score!,
           seconds: result.seconds!,
           notes: result.notes,
+          cutSuggestions: result.cutSuggestions,
           stats: result.stats,
         },
       });
@@ -1324,7 +1370,7 @@ export function App() {
     if (candidate && exportFormat === "json") setExportFormat("txt");
     setModal("export");
   }
-  async function project(action: "save" | "saveAs" | "open") {
+  async function project(action: "new" | "save" | "saveAs" | "open") {
     if (
       !window.crate ||
       demo ||
@@ -1336,23 +1382,46 @@ export function App() {
     setBusy(true);
     try {
       await saveQueue.current;
-      if (action !== "open") {
-        const result = await window.crate.saveProject(
-          workspaceRef.current,
-          action === "saveAs",
-        );
-        if (result.saved) notify(`Saved ${leaf(result.path || "project")}`);
-      } else {
-        const result = await window.crate.openProject();
-        if (result) {
-          const { projectPath, ...opened } = result;
-          void projectPath;
-          setHistory([]);
-          setSetSelection(new Set());
-          setWorkspace(unrestricted(opened));
-          notify("Project opened.");
-        }
+      if (
+        (action === "new" || action === "open") &&
+        library.activeLibraryId &&
+        hasSet(workspaceRef.current)
+      ) {
+        const saved = await window.crate.save(workspaceRef.current, {
+          createProject: true,
+          onlyUnbound: action === "open",
+        });
+        if (saved.warning) throw Error(saved.warning);
       }
+      if (action === "new") {
+        await window.crate.newProject();
+        player.stop();
+        setHistory([]);
+        setSetSelection(new Set());
+        setWorkspace(emptyWorkspace(preferences));
+        setLaunchChooser(false);
+        return true;
+      }
+      if (action === "open") {
+        const result = await window.crate.openProject();
+        if (!result) return false;
+        const { projectPath, ...opened } = result;
+        void projectPath;
+        player.stop();
+        setHistory([]);
+        setSetSelection(new Set());
+        setWorkspace(unrestricted(opened));
+        setLaunchChooser(false);
+        notify("Project opened.");
+        return true;
+      }
+      const result = await window.crate.saveProject(
+        workspaceRef.current,
+        action === "saveAs",
+      );
+      if (result.saved)
+        notify(`Saved ${leaf(result.path || "project")}`, result.path);
+      return result.saved;
     } catch (e) {
       notify(err(e));
     } finally {
@@ -1360,7 +1429,7 @@ export function App() {
     }
   }
   const commands = useRef<
-    (command: "save" | "saveAs" | "open" | "export") => void
+    (command: "new" | "save" | "saveAs" | "open" | "export") => void
   >(() => {});
   commands.current = (command) => {
     if (command === "export") openExport();
@@ -1370,6 +1439,9 @@ export function App() {
     () => window.crate?.onCommand?.((command) => commands.current(command)),
     [],
   );
+  const saveOnClose = useRef(() => Promise.resolve(false));
+  saveOnClose.current = async () => Boolean(await project("save"));
+  useEffect(() => window.crate?.onCloseRequest?.(() => saveOnClose.current()), []);
   useLayoutEffect(() => {
     const shell = shellRef.current;
     if (!shell) return;
@@ -1405,6 +1477,9 @@ export function App() {
   const hiddenDatabases = databaseProfiles.filter((profile) => profile.hidden);
   const databaseLabel = (profile: (typeof databaseProfiles)[number]) =>
     `${databaseFormat(profile.format)} · ${profile.name}${databaseProfiles.filter((p) => p.name === profile.name && p.format === profile.format).length > 1 ? " · " + new Date(profile.importedAt).toLocaleTimeString() : ""}`;
+  const cutSuggestions = (workspace.plan?.cutSuggestions || []).filter(
+    ({ trackId }) => !must.has(trackId) && draftIds.has(trackId) && byId.has(trackId),
+  );
   return (
     <div
       ref={shellRef}
@@ -1600,6 +1675,10 @@ export function App() {
                     Exit demo
                   </button>
                 )}
+                <button className="button" onClick={() => project("new")}>
+                  <Plus size={15} />
+                  <span>New</span>
+                </button>
                 <button
                   className="button"
                   onClick={() => project("open")}
@@ -1642,6 +1721,7 @@ export function App() {
               </div>
             </header>
             <div className="workspace-grid">
+              <div className={cutSuggestions.length ? "set-area has-suggestions" : "set-area"}>
               <section
                 className="set-panel"
                 onDragOver={(e) => e.preventDefault()}
@@ -1712,7 +1792,7 @@ export function App() {
                 <div className="set-health">
                   <span>
                     {missingMust
-                      ? `${missingMust} must-play ${missingMust === 1 ? "missing" : "tracks missing"}`
+                      ? `${missingMust} priority ${missingMust === 1 ? "track missing" : "tracks missing"}`
                       : excludedInSet
                         ? `${excludedInSet} excluded tracks in set`
                         : workspace.draft.length
@@ -1732,7 +1812,7 @@ export function App() {
                 <footer className="set-generate-bar">
                   {" "}
                   <button
-                    className="button engine-button"
+                    className={`button engine-button${workspace.plan ? " up-to-date" : ""}`}
                     title="Optimize the selected tracks or current source while keeping anchors and locks"
                     disabled={generating}
                     onClick={generate}
@@ -1743,6 +1823,15 @@ export function App() {
                   </button>
                 </footer>
               </section>
+              {cutSuggestions.length > 0 && (
+                <HarmonySuggestions
+                  suggestions={cutSuggestions}
+                  byId={byId}
+                  onKeep={(id) => markPriority([id])}
+                  onRemove={(id) => removeEntries([id], true)}
+                />
+              )}
+              </div>
               <div
                 className={`library-panes has-side-library ${sideCollapsed ? "sideview-collapsed" : ""}`}
               >
@@ -2011,6 +2100,23 @@ export function App() {
             <X size={14} />
           </button>
         </div>
+      )}
+      {launchChooser && (
+        <Modal title="Open a set" onClose={() => setLaunchChooser(false)}>
+          <div className="modal-actions launch-actions">
+            <button className="button" disabled={busy} onClick={() => project("open")}>
+              <FolderOpen size={16} /> Open existing set
+            </button>
+            <button className="button" disabled={busy} onClick={() => project("new")}>
+              <Plus size={16} /> New set
+            </button>
+            {hasSet(workspace) && (
+              <button className="button primary" disabled={busy} onClick={() => setLaunchChooser(false)}>
+                Resume autosaved set
+              </button>
+            )}
+          </div>
+        </Modal>
       )}
       {modal === "import" && (
         <ImportDialog

@@ -37,6 +37,14 @@ def key_cost(left, right):
     return (6.0, 'less closely related keys')
 
 
+def harmonic_fit(left, right):
+    """Convert the planner's unweighted key relation into a 0–100 score."""
+    if left is None or right is None:
+        return None
+    cost, _ = key_cost(left, right)
+    return round(100 - 10 * cost)
+
+
 # assign a cost to one possible transition
 def transition_cost(left, right, left_shift, options):
     # left is the previous song and right is the song we might add.

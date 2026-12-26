@@ -2,7 +2,9 @@
 import math
 import re
 import time
+from .parsing import parse_key
 from .planner import generate_plan
+from .scoring import harmonic_fit
 
 MAX_TRACKS = 100
 
@@ -27,8 +29,6 @@ def make_request(catalog, workspace, pool_ids):
     chains = []
     draft = workspace['draft']
     has_breaks = any(entry.get('breakAfter') for entry in draft)
-    if has_breaks:
-        required.update(entry['trackId'] for entry in draft)
     current_chain = []
 
     def fix(slot, track_id):
@@ -65,6 +65,9 @@ def make_request(catalog, workspace, pool_ids):
             time_anchors[track_id] = (int(minutes) * 60 + int(seconds), anchor.get('toleranceSeconds',1.0))
         else:
             progress_anchors[track_id] = float(value)
+    cut_protected = required | {entry['trackId'] for entry in draft if entry.get('breakAfter')}
+    if has_breaks:
+        required.update(entry['trackId'] for entry in draft)
     if required.intersection(banned):
         raise ValueError('An excluded track is also required, pinned, or part of a locked pair. Resolve that conflict first.')
     pool = list(dict.fromkeys(pool_ids + sorted(required)))
@@ -102,6 +105,7 @@ def make_request(catalog, workspace, pool_ids):
         raise ValueError('Arrange all supports up to 100 tracks. Select a smaller pool.')
     if not target_count:
         raise ValueError('No eligible tracks remain in this pool.')
+    exact_slots = {track_id: slot for slot, track_id in fixed.items()}
     for track_id, progress in progress_anchors.items():
         fix(round((target_count - 1) * progress / 100), track_id)
     if not required.issubset(available):
@@ -127,6 +131,8 @@ def make_request(catalog, workspace, pool_ids):
             acts.append({'trackIds': current + new_ids, 'closer': None})
     return workspace, {'tracks': tracks, 'blocks': blocks, 'required': sorted(required),
                        'fixed': fixed, 'fixedByTrack': {track_id: slot for slot, track_id in fixed.items()},
+                       'exactSlots': exact_slots, 'progressAnchors': progress_anchors,
+                       'cutProtected': cut_protected,
                        'timeAnchors': time_anchors, 'closer': None, 'mode': 'tracks',
                        'targetCount': target_count, 'targetSeconds': 0,
                        'durationTolerance': 0, 'maxTracks': target_count,
@@ -182,6 +188,80 @@ def generate_acts(request):
     return combined
 
 
+def preserves_cut_constraints(steps, cut, request, tracks):
+    """Check that the remaining order itself still satisfies the hard rules."""
+    elapsed = 0.0
+    artists = {}
+    last_act = None
+    position = 0
+    for index, step in enumerate(steps):
+        if index == cut:
+            continue
+        act = step.get('actIndex', 0)
+        if act != last_act:
+            artists.clear()
+            last_act = act
+        track_id = step['trackId']
+        exact = request['exactSlots'].get(track_id)
+        if exact is not None and position != exact:
+            return False
+        if track_id in request['progressAnchors']:
+            progress = request['progressAnchors'][track_id]
+            if position != round((len(steps) - 2) * progress / 100):
+                return False
+        if track_id in request['timeAnchors']:
+            target, tolerance = request['timeAnchors'][track_id]
+            if abs(elapsed - target) > tolerance:
+                return False
+        track = tracks[track_id]
+        for artist in track['artists']:
+            if artist in artists and elapsed - artists[artist] < request['artistSpacingSeconds']:
+                return False
+            artists[artist] = elapsed
+        elapsed += track['duration']
+        position += 1
+    return True
+
+
+def annotate_harmonic_fit(steps, request, tracks):
+    """Rate actual within-act transitions and look for up to two optional cuts."""
+    acts = []
+    for index, step in enumerate(steps):
+        if index == 0 or step.get('actIndex') != steps[index - 1].get('actIndex'):
+            acts.append([])
+        acts[-1].append(step)
+    candidates = []
+    offset = 0
+    for act in acts:
+        keys = [parse_key(step['performanceKey']) for step in act]
+        edges = [harmonic_fit(left, right) for left, right in zip(keys, keys[1:])]
+        for index, step in enumerate(act):
+            adjacent = edges[max(0, index - 1):index + 1]
+            known = [score for score in adjacent if score is not None]
+            step['fitScore'] = round(sum(known) / len(known)) if known else None
+            track_id = step['trackId']
+            if (len(act) < 3 or track_id in request['cutProtected'] or not known
+                    or len(known) != len(adjacent) or min(known) > 40):
+                continue
+            if index == 0:
+                # The next song would open the act at its tagged key.
+                opener = parse_key(tracks[act[1]['trackId']].get('key'))
+                bridge = harmonic_fit(opener, keys[2])
+            elif index == len(act) - 1:
+                # At an endpoint, require an existing strong pair to remain.
+                bridge = edges[index - 2]
+            else:
+                bridge = harmonic_fit(keys[index - 1], keys[index + 1])
+            if bridge is None or bridge < 80:
+                continue
+            improvement = bridge - step['fitScore']
+            if improvement >= 30 and preserves_cut_constraints(steps, offset + index, request, tracks):
+                candidates.append({'trackId': track_id, 'improvement': improvement})
+        offset += len(act)
+    candidates.sort(key=lambda suggestion: suggestion['improvement'], reverse=True)
+    return candidates[:2]
+
+
 def generate_for_workspace(catalog, workspace, pool_ids):
     workspace, request, skipped = make_request(catalog, workspace, pool_ids)
     result = generate_acts(request)
@@ -226,6 +306,7 @@ def generate_for_workspace(catalog, workspace, pool_ids):
         raise ValueError('The planner returned an inconsistent duration total.')
     if not math.isclose(result['score'],sum(step['cost'] for step in steps),rel_tol=0,abs_tol=.0001):
         raise ValueError('The planner returned an inconsistent score total.')
+    result['cutSuggestions'] = annotate_harmonic_fit(steps, request, by_id)
     if any(step['semitones'] for step in result['steps']):
         result['notes'].append('Apply suggested key shifts on your controller. Previews and ordinary playlist exports do not transpose audio.')
     old = {entry['trackId']: entry for entry in workspace['draft']}

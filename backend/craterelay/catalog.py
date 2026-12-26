@@ -325,6 +325,12 @@ class Catalog:
             if not isinstance(plan.get('notes'),list) or any(not isinstance(note,str) for note in plan['notes']):raise ValueError('Invalid plan notes.')
             stats=plan.get('stats')
             if not isinstance(stats,dict) or any(type(stats.get(key)) is not int or stats[key]<0 for key in ['states','edgesScored','backtracks']):raise ValueError('Invalid plan statistics.')
+            cuts=plan.get('cutSuggestions',[])
+            if not isinstance(cuts,list) or len(cuts)>2 or any(
+                not isinstance(cut,dict) or not isinstance(cut.get('trackId'),str)
+                or type(cut.get('improvement')) is not int or not 0<cut['improvement']<=100
+                for cut in cuts
+            ):raise ValueError('Invalid harmonic cut suggestions.')
         known={r[0] for r in self.db.execute('SELECT id FROM tracks')}
         draft=workspace.get('draft',[])
         if not isinstance(draft,list) or len(draft)>20000:raise ValueError('Invalid set entries.')
@@ -338,6 +344,8 @@ class Catalog:
                 for key in ['cost','tempoCost','keyCost','startSeconds']:
                     if type(edge.get(key)) not in [int,float] or not math.isfinite(edge[key]) or edge[key]<0:raise ValueError('Invalid transition numbers.')
                 if 'actIndex' in edge and (type(edge['actIndex']) is not int or not 0<=edge['actIndex']<=99):raise ValueError('Invalid act index.')
+                fit=edge.get('fitScore')
+                if fit is not None and (type(fit) is not int or not 0<=fit<=100):raise ValueError('Invalid harmonic fit score.')
                 value=edge.get('bpmChangePercent')
                 if value is not None and (type(value) not in [int,float] or not math.isfinite(value) or value<0):raise ValueError('Invalid BPM gap.')
             if 'section' in entry and entry['section'] not in ('start','middle','end'):raise ValueError('Invalid section preference.')

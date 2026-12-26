@@ -59,7 +59,7 @@ export function TrackDialog({
           </button>
           <button onClick={onMust} className={must ? "enabled" : ""}>
             <Flag size={13} />
-            {must ? "Must play" : "Mark must-play"}
+            {must ? "Remove priority" : "Make priority track"}
           </button>
           <button onClick={onBan} className={banned ? "enabled" : ""}>
             <Ban size={13} />

@@ -61,19 +61,45 @@ class ProjectFiles {
     return { content, data };
   }
   async bind(id, file) {
-    const { content } = await this.readProject(file);
-    this.bindings[id] = { path: file, hash: digest(content) };
-    await this.persistBindings();
+    return this.run(async () => {
+      const { content } = await this.readProject(file);
+      this.bindings[id] = { path: file, hash: digest(content) };
+      await this.persistBindings();
+    });
   }
-  async save(id, workspace, { file, saveAs = false, automatic = false } = {}) {
+  async unbind(id) {
+    return this.run(async () => {
+      if (!id || !this.bindings[id]) return;
+      const binding = this.bindings[id];
+      delete this.bindings[id];
+      try {
+        await this.persistBindings();
+      } catch (error) {
+        this.bindings[id] = binding;
+        throw error;
+      }
+    });
+  }
+  async save(
+    id,
+    workspace,
+    {
+      file,
+      saveAs = false,
+      automatic = false,
+      createProject = false,
+      onlyUnbound = false,
+    } = {},
+  ) {
     return this.run(async () => {
       if (automatic && !id) return { saved: false };
       if (!id) throw Error("Import a database before saving a project.");
       const content = JSON.stringify(workspace) + "\n";
       if (Buffer.byteLength(content) > 4 * 1024 * 1024)
         throw Error("Project exceeds 4 MB.");
-      let binding = this.bindings[id];
-      if (automatic && !binding) return { saved: false };
+      const binding = this.bindings[id];
+      if (onlyUnbound && binding) return { saved: true, path: binding.path };
+      if (automatic && !binding && !createProject) return { saved: false };
       if (!file && !saveAs && binding) file = binding.path;
       if (!file) {
         const stem = filename(workspace.name);

@@ -487,6 +487,17 @@ export function SetGraph({
                         : elapsed[index],
                     )}
                   </span>
+                  {entry.transitionInfo?.fitScore !== undefined && (
+                    <span
+                      className="graph-fit"
+                      title="Harmony Fit out of 100"
+                      aria-label={entry.transitionInfo.fitScore === null
+                        ? "Harmony Fit unavailable"
+                        : `Harmony Fit ${entry.transitionInfo.fitScore} out of 100`}
+                    >
+                      {entry.transitionInfo.fitScore ?? "—"} fit
+                    </span>
+                  )}
                   <button
                     className="icon graph-remove"
                     aria-label={`Remove ${track.title} from set`}
@@ -595,7 +606,7 @@ export function SetGraph({
                       </span>
                     )}
                     {must.has(entry.trackId) && (
-                      <span title="Must play">
+                      <span title="Priority track">
                         <Flag size={10} />
                       </span>
                     )}
@@ -708,7 +719,7 @@ export function SetGraph({
                     action(() => onBulkAction(menuIds, "mustPlay"))
                   }
                 >
-                  Must play selected
+                  Mark selected as priority
                 </button>
                 <button
                   role="menuitem"
@@ -856,7 +867,7 @@ export function SetGraph({
                   aria-checked={must.has(activeEntry.trackId)}
                   onClick={() => action(() => onMust(activeEntry.trackId))}
                 >
-                  Must play{" "}
+                  {must.has(activeEntry.trackId) ? "Remove priority" : "Make priority track"}{" "}
                   {must.has(activeEntry.trackId) && <Check size={13} />}
                 </button>
                 <button

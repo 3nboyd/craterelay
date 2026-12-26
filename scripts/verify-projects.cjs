@@ -41,8 +41,29 @@ let app;
     });
     const page = await app.firstWindow();
     page.on("pageerror", (e) => errors.push(e.message));
-    await expect(page.getByText(/^Auto saved at /)).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Open a set" }),
+    ).toBeVisible();
+    await app.evaluate(({ dialog }) => {
+      global.__projectTest = { response: 2, prompts: [] };
+      dialog.showMessageBox = async (_window, options) => {
+        global.__projectTest.prompts.push(options);
+        return { response: global.__projectTest.response };
+      };
+    });
     return page;
+  }
+  async function chooseClose(response, quit) {
+    await app.evaluate(
+      ({ app, BrowserWindow }, { response, quit }) => {
+        global.__projectTest.response = response;
+        setImmediate(() => {
+          if (quit) app.quit();
+          else BrowserWindow.getAllWindows()[0].close();
+        });
+      },
+      { response, quit },
+    );
   }
   async function command(id) {
     await app.evaluate(({ Menu }, id) => {
@@ -52,15 +73,24 @@ let app;
     }, id);
   }
   let page = await launch();
+  await page.getByRole("button", { name: "New set", exact: true }).click();
   const assertMenu = await app.evaluate(({ Menu }) => {
     const menu = Menu.getApplicationMenu();
-    return ["open-project", "save-project", "save-project-as"].map(
-      (id) => menu.getMenuItemById(id).accelerator,
-    );
+    return [
+      "new-project",
+      "open-project",
+      "save-project",
+      "save-project-as",
+    ].map((id) => menu.getMenuItemById(id).accelerator);
   });
   if (
     JSON.stringify(assertMenu) !==
-    JSON.stringify(["CmdOrCtrl+O", "CmdOrCtrl+S", "CmdOrCtrl+Shift+S"])
+    JSON.stringify([
+      "CmdOrCtrl+N",
+      "CmdOrCtrl+O",
+      "CmdOrCtrl+S",
+      "CmdOrCtrl+Shift+S",
+    ])
   )
     throw Error("Wrong File shortcuts");
   await command("save-project");
@@ -111,9 +141,22 @@ let app;
   await expect
     .poll(async () => JSON.parse(await fs.readFile(original)).name)
     .toBe("Opened edit");
-  await app.close();
+  await chooseClose(2, false);
+  await expect
+    .poll(() => app.evaluate(() => global.__projectTest.prompts.length))
+    .toBe(1);
+  await expect(name).toHaveValue("Opened edit");
+  const prompt = await app.evaluate(() => global.__projectTest.prompts[0]);
+  if (prompt.buttons.join("|") !== "Save|Don’t Save|Cancel")
+    throw Error("Close prompt choices are missing");
+  const closed = app.waitForEvent("close");
+  await chooseClose(0, true);
+  await closed;
   app = null;
   page = await launch();
+  await page
+    .getByRole("button", { name: "Resume autosaved set", exact: true })
+    .click();
   await expect(
     page.getByRole("textbox", { name: "Set name", exact: true }),
   ).toHaveValue("Opened edit");
@@ -123,6 +166,46 @@ let app;
   await expect
     .poll(async () => JSON.parse(await fs.readFile(original)).name)
     .toBe("Restart edit");
+  await command("new-project");
+  await expect(
+    page.getByRole("textbox", { name: "Set name", exact: true }),
+  ).toHaveValue("Untitled set");
+  await page
+    .getByRole("textbox", { name: "Set name", exact: true })
+    .fill("Another set");
+  await expect
+    .poll(async () => {
+      const directory = path.join(base, "Files/Projects");
+      const documents = await Promise.all(
+        (await fs.readdir(directory)).map(async (file) =>
+          JSON.parse(await fs.readFile(path.join(directory, file), "utf8")),
+        ),
+      );
+      return documents.some((document) => document.name === "Another set");
+    })
+    .toBe(true);
+  if (JSON.parse(await fs.readFile(original)).name !== "Restart edit")
+    throw Error("New Set modified the previous project");
+  // Simulate the prior version's catalog-only autosave, then open a different set.
+  await page.evaluate(async () => {
+    const { workspace } = await window.crate.load();
+    await window.crate.newProject();
+    await window.crate.save({ ...workspace, name: "Legacy draft" });
+  });
+  const legacyClosed = app.waitForEvent("close");
+  await chooseClose(1, true);
+  await legacyClosed;
+  app = null;
+  page = await launch();
+  await app.evaluate(({ dialog }, file) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
+  }, original);
+  await page.getByRole("button", { name: "Open existing set" }).click();
+  await expect(page.getByRole("textbox", { name: "Set name", exact: true }))
+    .toHaveValue("Restart edit");
+  const legacyFile = path.join(base, "Files/Projects", "Legacy draft.craterelay.json");
+  if (JSON.parse(await fs.readFile(legacyFile, "utf8")).name !== "Legacy draft")
+    throw Error("Opening another set lost the legacy catalog-only autosave");
   if (errors.length) throw Error(errors.join("\n"));
   console.log(
     JSON.stringify({
@@ -135,13 +218,25 @@ let app;
         "Save As switches target",
         "Open binds project",
         "restart retains binding",
+        "New Set uses a separate autosave file",
+        "native close Cancel and Save",
+        "opening a project preserves a legacy catalog-only autosave",
       ],
     }),
   );
-  await app.close();
+  const discarded = app.waitForEvent("close");
+  await chooseClose(1, true);
+  await discarded;
   app = null;
 })().catch(async (error) => {
   console.error(error);
-  if (app) await app.close().catch(() => {});
+  if (app) {
+    await app
+      .evaluate(({ dialog }) => {
+        dialog.showMessageBox = async () => ({ response: 1 });
+      })
+      .catch(() => {});
+    await app.close().catch(() => {});
+  }
   process.exitCode = 1;
 });

@@ -51,9 +51,12 @@ export type TransitionInfo = {
   sectionCost?: number;
   shiftCost?: number;
   trackId: string;
+  fitScore?: number | null;
   startSeconds: number;
 };
+export type CutSuggestion = { trackId: string; improvement: number };
 export type PlanSummary = {
+  cutSuggestions?: CutSuggestion[];
   algorithm: string;
   score: number;
   seconds: number;
@@ -67,6 +70,7 @@ export type PlanSummary = {
   };
 };
 export type PlanResult = {
+  cutSuggestions?: CutSuggestion[];
   status: "ok" | "no_solution" | "search_limit";
   message?: string;
   entries?: Entry[];
@@ -182,8 +186,11 @@ export type PreviewSource = {
 export type Bridge = {
   platform?: string;
   onCommand?: (
-    callback: (command: "open" | "save" | "saveAs" | "export") => void,
+    callback: (command: "new" | "open" | "save" | "saveAs" | "export") => void,
   ) => () => void;
+  newProject: () => Promise<void>;
+  setClosePrompt: (enabled: boolean) => void;
+  onCloseRequest: (callback: () => Promise<boolean>) => () => void;
   filesFolder: () => Promise<void>;
   revealFile: (file: string) => Promise<void>;
   artwork: (trackId: string) => Promise<string | null>;
@@ -193,6 +200,7 @@ export type Bridge = {
   load: () => Promise<Library>;
   save: (
     workspace: Workspace,
+    options?: { createProject?: boolean; onlyUnbound?: boolean },
   ) => Promise<{ saved: boolean; projectPath?: string; warning?: string }>;
   selectDatabase: () => Promise<string | null>;
   selectLists: () => Promise<string | null>;

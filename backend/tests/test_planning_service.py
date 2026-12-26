@@ -1,3 +1,4 @@
+import json
 import sys
 import tempfile
 import unittest
@@ -15,6 +16,66 @@ class ServiceTests(unittest.TestCase):
         self.data=self.catalog.import_library(str(file));self.ids=[t['id'] for t in self.data['tracks']]
         self.w=workspace(self.ids);self.w['draft']=[];self.w['brief'].update(artistSpacing=0)
     def tearDown(self):self.catalog.db.close();self.temp.cleanup()
+
+    def set_keys(self, *keys):
+        with self.catalog.db:
+            for track, key in zip(self.data['tracks'], keys):
+                self.catalog.db.execute('UPDATE tracks SET data=? WHERE id=?',
+                                        (json.dumps({**track, 'key': key}), track['id']))
+
+    def test_harmonic_cut_is_advisory_and_kept_track_is_protected(self):
+        self.set_keys('C', 'C', 'F#')
+        self.w['draft'] = [{'trackId': self.ids[0], 'locked': True, 'transitionLocked': False}]
+        outlier = self.ids[2]
+        result = generate_for_workspace(self.catalog, self.w, self.ids[:3])
+        self.assertEqual(result['order'], self.ids[:3])
+        self.assertEqual([step['fitScore'] for step in result['steps']], [100, 70, 40])
+        self.assertEqual(result['cutSuggestions'], [{'trackId': outlier, 'improvement': 60}])
+        plan = {key: result[key] for key in ('algorithm', 'score', 'seconds', 'notes', 'stats', 'cutSuggestions')}
+        self.catalog.save_workspace({**self.w, 'draft': result['entries'], 'plan': plan})
+        reopened = self.catalog.load()['workspace']
+        self.assertEqual(reopened['plan']['cutSuggestions'], result['cutSuggestions'])
+        self.assertEqual(reopened['draft'][2]['transitionInfo']['fitScore'], 40)
+
+        self.w['mustPlay'] = [outlier]
+        result = generate_for_workspace(self.catalog, self.w, self.ids[:2])
+        self.assertIn(outlier, result['order'])
+        self.assertEqual(result['cutSuggestions'], [])
+
+        self.w['mustPlay'] = []
+        self.w['banned'] = [outlier]
+        result = generate_for_workspace(self.catalog, self.w, self.ids[:3])
+        self.assertNotIn(outlier, result['order'])
+        self.assertEqual([step['fitScore'] for step in result['steps']], [100, 100])
+        self.assertEqual(result['cutSuggestions'], [])
+
+    def test_harmonic_fit_uses_key_shifts_and_ignores_act_breaks(self):
+        self.set_keys('C', 'C#', '')
+        self.w['brief']['allowSemitoneShift'] = True
+        self.w['draft'] = [
+            {'trackId': self.ids[0], 'locked': True, 'transitionLocked': False},
+            {'trackId': self.ids[1], 'locked': False, 'transitionLocked': False, 'breakAfter': True},
+            {'trackId': self.ids[2], 'locked': False, 'transitionLocked': False},
+        ]
+        result = generate_for_workspace(self.catalog, self.w, self.ids[:3])
+        self.assertEqual([step['fitScore'] for step in result['steps']], [100, 100, None])
+        self.assertEqual(result['steps'][1]['semitones'], -1)
+        self.assertEqual(result['cutSuggestions'], [])
+
+        self.w['draft'] = []
+        result = generate_for_workspace(self.catalog, self.w, self.ids[1:3])
+        self.assertEqual([step['fitScore'] for step in result['steps']], [None, None])
+        self.assertEqual(result['cutSuggestions'], [])
+
+    def test_cut_is_not_suggested_when_it_would_break_fixed_slots(self):
+        self.set_keys('C', 'F#', 'C', 'C')
+        self.w['draft'] = [{'trackId': track_id, 'locked': index != 1, 'transitionLocked': False}
+                           for index, track_id in enumerate(self.ids[:4])]
+        result = generate_for_workspace(self.catalog, self.w, self.ids[:4])
+        self.assertEqual(result['order'], self.ids[:4])
+        self.assertEqual(result['steps'][1]['fitScore'], 40)
+        self.assertEqual(result['cutSuggestions'], [])
+
     def test_pool_bans_required_and_source_immutability(self):
         self.w['banned']=[self.ids[0]];self.w['mustPlay']=[self.ids[-1]]
         result=generate_for_workspace(self.catalog,self.w,self.ids[:6])
@@ -59,7 +120,6 @@ class ServiceTests(unittest.TestCase):
         self.w['draft']=[{'trackId':self.ids[4],'locked':False,'transitionLocked':False,'anchor':{'kind':'progress','value':'100'}}]
         result=generate_for_workspace(self.catalog,self.w,self.ids)
         self.assertEqual(result['status'],'ok');self.assertEqual(result['order'][-1],self.ids[4])
-        import json
         track=self.data['tracks'][0];track['duration']=None
         with self.catalog.db:self.catalog.db.execute('UPDATE tracks SET data=? WHERE id=?',(json.dumps(track),track['id']))
         self.w['mustPlay']=[track['id']]

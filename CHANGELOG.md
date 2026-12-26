@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0
+
+- Mark priority tracks from the track menu to keep them in every generation.
+- Show a Harmony Fit score for each generated track and suggest cuts when removing a track could improve nearby key matches.
+- Keep a suggested track with one click, or remove it and generate a new order.
+- Autosave new sets in Documents/Crate Relay/Projects. Start a new set, open a saved set, or resume an autosaved set on launch.
+- Ask whether to save the active set before closing.
+
 ## 0.9.1
 
 - Open Folders first and pin deep folders as one-click, per-library shortcuts.

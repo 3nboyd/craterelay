@@ -7,10 +7,11 @@ A desktop DJ set planner for building a running order from the music you already
 ## Features
 
 - **Build a set around tempo and key.** Generate an editable running order from up to 100 selected tracks. Adjust the tempo and harmony balance, set artist spacing, and add breaks between acts.
+- **Review harmonic fit.** See how well each generated track matches its neighbors. Mark a priority track to keep it in every generation, or review suggested cuts when a track weakens the key flow.
 - **Shape the order by hand.** Drag tracks or whole playlists into your set, pin an opener or closer, and lock tracks or pairs in place. Preview audio and switch between standard and Camelot keys.
 - **Jump to deep folders.** Bookmark a folder to give it a one-click shortcut above the folder tree. Each imported library keeps its own shortcuts.
 - **Switch libraries.** Import VirtualDJ, Serato, Engine DJ, and supported rekordbox libraries. Keep a separate set with each library and hide or restore library copies from the switcher.
-- **Save and export.** Save a Crate Relay project or export the current set or open playlist as CSV, text, M3U8, a VirtualDJ list, a Serato crate, or rekordbox XML.
+- **Save and export.** Sets autosave under `Documents/Crate Relay/Projects`. Start a new set, open a saved set, or resume your last autosaved set on launch. Export the current set or open playlist as CSV, text, M3U8, a VirtualDJ list, a Serato crate, or rekordbox XML.
 
 [Folder shortcuts](docs/screenshots/folder-shortcuts.png) · [Database switcher](docs/screenshots/database-switcher.png) · [Playlist export](docs/screenshots/playlist-export.png)
 
@@ -25,7 +26,8 @@ Get Crate Relay from [GitHub Releases](https://github.com/3nboyd/craterelay/rele
 
 1. Use **Database import** to select a library file or scan a USB drive. Crate Relay copies the supported metadata locally and keeps the audio paths pointing to your music.
 2. Browse **Folders** or **Lists**, select tracks, and add them to the set. Click **Generate** for a suggested order.
-3. Save the project or choose **Export**. To export a saved library playlist, open it in the main browser first.
+3. Review the **Harmony Fit** scores and any **Suggested cuts**. **Keep** marks a track as a priority, and **Remove** takes it out of the set. Click **Generate** again after a cut.
+4. Use **Save** or **Save As** for project files, or **Export** to send your running order to DJ software. To export a saved library playlist, open it in the main browser first.
 
 | Software | Supported imports |
 | --- | --- |

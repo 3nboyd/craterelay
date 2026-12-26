@@ -25,6 +25,10 @@ const mediaTokens = new Map();
 const artworkCache = new Map();
 const { ProjectFiles, filename: projectFilename } = require("./projects.cjs");
 let projectFiles;
+let closePrompt = false;
+let closingApproved = false;
+let closeAttempt;
+let closeSave;
 const writtenFiles = new Set();
 protocol.registerSchemesAsPrivileged([
   {
@@ -234,21 +238,25 @@ function register() {
     artworkCache.set(media.path, result);
     return result;
   });
-  handle("save", async (workspace) => {
+  handle("save", async (workspace, options = {}) => {
     const result = await request("save", { workspace });
     const data = await request("context");
     try {
       const file = await projectFiles.save(data.activeLibraryId, workspace, {
         automatic: true,
+        createProject: options.createProject === true,
+        onlyUnbound: options.onlyUnbound === true,
       });
       return { ...result, projectPath: file.path };
     } catch (error) {
-      if (data.activeLibraryId) {
-        delete projectFiles.bindings[data.activeLibraryId];
-        await projectFiles.persistBindings();
-      }
       return { ...result, warning: error.message };
     }
+  });
+  handle("setClosePrompt", (enabled) => {
+    closePrompt = enabled === true;
+  });
+  handle("closeSaveResult", (id, saved) => {
+    if (closeSave?.id === id) closeSave.finish(saved === true);
   });
   handle("filesFolder", () => shell.openPath(projectFiles.root));
   handle("revealFile", (file) => {
@@ -394,6 +402,10 @@ function register() {
     app.addRecentDocument(saved.path);
     return saved;
   });
+  handle("newProject", async () => {
+    const data = await request("context");
+    await projectFiles.unbind(data.activeLibraryId);
+  });
   handle("openProject", async () => {
     const result = await dialog.showOpenDialog(window, {
       title: "Open a Crate Relay project",
@@ -415,7 +427,65 @@ function register() {
     return { ...validated, projectPath: file };
   });
 }
+function saveBeforeClose(target) {
+  return new Promise((resolve) => {
+    if (target.isDestroyed() || target.webContents.isDestroyed()) {
+      resolve(false);
+      return;
+    }
+    const id = randomUUID();
+    const timer = setTimeout(() => finish(false), 120000);
+    function finish(saved) {
+      clearTimeout(timer);
+      closeSave = undefined;
+      resolve(saved);
+    }
+    closeSave = {
+      id,
+      finish,
+    };
+    try {
+      target.webContents.send("crate:closeSave", id);
+    } catch {
+      finish(false);
+    }
+  });
+}
+async function confirmClose(target, quit) {
+  if (closeAttempt) {
+    closeAttempt.quit ||= quit;
+    return;
+  }
+  const attempt = { quit };
+  closeAttempt = attempt;
+  try {
+    const { response } = await dialog.showMessageBox(target, {
+      type: "question",
+      title: "Crate Relay",
+      message: "Save this set before closing?",
+      detail: "Any changes already autosaved will be available next time.",
+      buttons: ["Save", "Don’t Save", "Cancel"],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+    });
+    const approved =
+      response === 1 || (response === 0 && (await saveBeforeClose(target)));
+    if (approved && !target.isDestroyed()) {
+      closingApproved = true;
+      if (attempt.quit) app.quit();
+      else target.close();
+    }
+  } catch (error) {
+    closingApproved = false;
+    console.error("Unable to close Crate Relay:", error.message);
+  } finally {
+    closeAttempt = undefined;
+  }
+}
 function createWindow() {
+  closePrompt = false;
+  closingApproved = false;
   window = new BrowserWindow({
     width: 1500,
     height: 970,
@@ -431,6 +501,16 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
     },
+  });
+  window.on("close", (event) => {
+    if (!closePrompt || closingApproved) return;
+    event.preventDefault();
+    void confirmClose(window, false);
+  });
+  window.on("closed", () => (window = undefined));
+  window.webContents.on("render-process-gone", () => {
+    closePrompt = false;
+    closeSave?.finish(false);
   });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event) => event.preventDefault());
@@ -465,6 +545,12 @@ app.whenReady().then(async () => {
       {
         label: "File",
         submenu: [
+          {
+            id: "new-project",
+            label: "New Set",
+            accelerator: "CmdOrCtrl+N",
+            click: command("new"),
+          },
           {
             id: "open-project",
             label: "Open…",
@@ -510,4 +596,9 @@ app.whenReady().then(async () => {
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
-app.on("before-quit", () => core?.kill());
+app.on("before-quit", (event) => {
+  if (!window || !closePrompt || closingApproved) return;
+  event.preventDefault();
+  void confirmClose(window, true);
+});
+app.on("will-quit", () => core?.kill());

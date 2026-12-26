@@ -51,6 +51,33 @@ test("Autosave updates the project and preserves the last good version", async (
     first.path,
   );
 });
+test("A new set starts a separate autosave without changing the previous project", async (t) => {
+  const { files } = await setup(t);
+  const original = await files.save("a", project("Original"));
+  await Promise.all([
+    files.save("a", project("Last original edit"), { automatic: true }),
+    files.unbind("a"),
+  ]);
+  const next = project("New set");
+  assert.deepEqual(await files.save("a", next, { automatic: true }), {
+    saved: false,
+  });
+  const created = await files.save("a", next, {
+    automatic: true,
+    createProject: true,
+  });
+  assert.notEqual(created.path, original.path);
+  assert.equal(JSON.parse(await fs.readFile(created.path)).name, "New set");
+  assert.equal(
+    JSON.parse(await fs.readFile(original.path)).name,
+    "Last original edit",
+  );
+  const restored = await new ProjectFiles(files.root, files.settings).init();
+  assert.equal(
+    (await restored.save("a", next, { automatic: true })).path,
+    created.path,
+  );
+});
 test("External edits are preserved until explicit Save As", async (t) => {
   const { files } = await setup(t);
   const saved = await files.save("a", project());
